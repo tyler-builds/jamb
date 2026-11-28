@@ -222,7 +222,10 @@ func New() *App { return &App{} }
 // file) as the upright face of family at weight, for every window of the app.
 // Text uses it with Font(family) or Style.FontFamily; a weight the family has no
 // face for uses the nearest one, and italic text uses the upright face. A family
-// named like a built-in one ("" for the UI font, "mono") replaces that face.
+// named like a built-in one ("" for the UI font, "mono") replaces that whole
+// family: a weight the app gives no face for uses the nearest one the app gave,
+// never the system's face. An app that replaces the UI font does not wait for
+// the system's fonts when it starts.
 //
 //	app.New().
 //		Font("Inter", ui.FontRegular, interRegular).
@@ -607,6 +610,10 @@ func loadText(fonts []appFont, size float32) textResult {
 		return textResult{err: fmt.Errorf("app: loading the fonts: %w", err)}
 	}
 	ts.Warm(size)
+	// An app that registered its own UI font has not needed the system's
+	// fonts yet; look them up now, off the UI thread, for the first text that
+	// falls back to one.
+	go text.PrewarmSystemFonts()
 	return textResult{ts: ts}
 }
 

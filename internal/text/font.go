@@ -66,7 +66,7 @@ type Font struct {
 	colorTables bool
 
 	// varied is set for a variable font drawn at another weight than its
-	// default one (see setWeight). Its glyphs are drawn from go-text's
+	// default one (see withWeight). Its glyphs are drawn from go-text's
 	// outlines, which apply the variations; sf and DirectWrite draw only the
 	// default instance. wght is that weight.
 	varied bool
@@ -128,10 +128,15 @@ func parseFontIndex(name string, data []byte, index int) (*Font, error) {
 	}
 	f.ascent = float32(m.Ascent) / 64
 	f.descent = float32(m.Descent) / 64
-	key := weak.Make(face)
+	trackFace(f)
+	return f, nil
+}
+
+// trackFace records f as the font of its shaping face (see faces).
+func trackFace(f *Font) {
+	key := weak.Make(f.face)
 	faces.Store(key, weak.Make(f))
 	runtime.AddCleanup(f, func(k weak.Pointer[tsfont.Face]) { faces.Delete(k) }, key)
-	return f, nil
 }
 
 // has reports whether the font maps r to a glyph.
@@ -182,6 +187,10 @@ type faceKey struct {
 type family struct {
 	resolved map[faceKey]*Font
 	sources  map[faceKey]*lazyFont
+	// app is set once the app registers a face for the family (see Register):
+	// the family is then the app's faces alone, without the system's or the
+	// embedded ones.
+	app bool
 }
 
 // Registry maps family names and weights to fonts, loading files lazily on
@@ -204,6 +213,13 @@ type Registry struct {
 	// loaded so far, by file.
 	byRune map[rune]*Font
 	byFile map[fontFile]*lazyFont
+
+	// system is set once the system's faces and fallbacks have been added
+	// (see addSystem). They are added when text first asks for a family the
+	// app did not register, or for a fallback.
+	system bool
+	// files are the font files parsed so far (see parsedFiles).
+	files parsedFiles
 }
 
 // fallback is a font used for characters the primary font lacks. covers is
@@ -297,23 +313,33 @@ func wghtAxis(data []byte, index int) (lo, def, hi float32, ok bool) {
 	return 0, 0, 0, false
 }
 
-// setWeight sets the variable font f, parsed from data, to weight w on its
+// withWeight returns the variable font f, parsed from data, at weight w on its
 // weight axis. It fails when the font has no weight axis, or one that does not
-// reach w, so that the face is not taken for a weight it cannot draw.
-func (f *Font) setWeight(data []byte, w Weight) error {
+// reach w, so that the face is not taken for a weight it cannot draw. The font
+// returned shares f's parsed tables, with a shaping face of its own: a variable
+// font is parsed once for all its weights.
+func (f *Font) withWeight(data []byte, w Weight) (*Font, error) {
 	lo, def, hi, ok := wghtAxis(data, f.faceIndex)
 	if !ok {
-		return fmt.Errorf("text: font %q has no weight axis", f.Name)
+		return nil, fmt.Errorf("text: font %q has no weight axis", f.Name)
 	}
 	if float32(w) < lo || float32(w) > hi {
-		return fmt.Errorf("text: the weight axis of font %q is %v to %v, without %d", f.Name, lo, hi, w)
+		return nil, fmt.Errorf("text: the weight axis of font %q is %v to %v, without %d", f.Name, lo, hi, w)
 	}
 	if float32(w) == def {
-		return nil // the default instance, which sf and DirectWrite draw too
+		return f, nil // the default instance, which sf and DirectWrite draw too
 	}
-	f.face.SetVariations([]tsfont.Variation{{Tag: ot.MustNewTag("wght"), Value: float32(w)}})
-	f.varied, f.wght = true, float32(w)
-	return nil
+	// A shallow copy of the parsed font shares its tables. The shaper keeps
+	// one shaping font per *tsfont.Font, set to the variations of the first
+	// face it shaped, so each weight needs a *tsfont.Font of its own.
+	parsed := *f.face.Font
+	face := tsfont.NewFace(&parsed)
+	face.SetVariations([]tsfont.Variation{{Tag: ot.MustNewTag("wght"), Value: float32(w)}})
+	g := &Font{Name: f.Name, sf: f.sf, face: face, upem: f.upem, ascent: f.ascent, descent: f.descent,
+		path: f.path, faceIndex: f.faceIndex, colorTables: f.colorTables, varied: true, wght: float32(w),
+		data: f.data, id: fontIDs.Add(1)}
+	trackFace(g)
+	return g, nil
 }
 
 func inTables(ts ...*unicode.RangeTable) func(rune) bool {
@@ -327,11 +353,35 @@ func isEmoji(r rune) bool {
 
 func anyRune(rune) bool { return true }
 
-// NewRegistry returns a registry pre-populated with the platform's UI and
-// monospace fonts, falling back to the embedded Go fonts when they are
-// missing.
+// NewRegistry returns a registry of the platform's UI and monospace fonts,
+// falling back to the embedded Go fonts when they are missing. The system's
+// fonts are looked up when text first needs them (see addSystem), so an app
+// that registers its own fonts does not wait for fontconfig.
 func NewRegistry() *Registry {
-	r := &Registry{families: map[string]*family{}, byRune: map[rune]*Font{}, byFile: map[fontFile]*lazyFont{}}
+	r := &Registry{families: map[string]*family{}, byRune: map[rune]*Font{}, byFile: map[fontFile]*lazyFont{},
+		files: parsedFiles{}}
+	addPlatformFonts(r)
+	r.last = lastResort(r)
+	return r
+}
+
+// PrewarmSystemFonts looks up the system's fonts (with fontconfig, on Linux)
+// ahead of the first text that needs them, so that text does not wait for the
+// lookup. It may be called from any goroutine; a registry that needs the fonts
+// while the lookup runs waits for it rather than starting another.
+func PrewarmSystemFonts() {
+	fontconfigFaces()
+	fontconfigFallbacks()
+}
+
+// addSystem adds the system's faces, the embedded faces and the system's
+// fallback fonts, once. A family the app registered faces for gets no other
+// faces (see Register).
+func (r *Registry) addSystem() {
+	if r.system {
+		return
+	}
+	r.system = true
 	// The faces fontconfig finds (on Linux) come before the fixed paths of
 	// systemFonts, which stay as a last resort.
 	found := fontconfigFaces()
@@ -347,6 +397,9 @@ func NewRegistry() *Registry {
 		}
 	}
 	for fam, faces := range fixed {
+		if f := r.families[fam]; f != nil && f.app {
+			continue
+		}
 		for k, paths := range faces {
 			var files []fontFile
 			if f, ok := found[fam][k]; ok {
@@ -355,13 +408,16 @@ func NewRegistry() *Registry {
 			for _, p := range paths {
 				files = append(files, fontFile{path: p})
 			}
-			r.addSource(fam, k, func() (*Font, error) { return loadFirst(files) })
+			r.addSource(fam, k, func() (*Font, error) { return r.files.loadFirst(files) })
 		}
 	}
 	// Embedded fonts guarantee text renders on every platform. They are a
 	// last resort: a weight the system lacks is drawn with another of the
 	// family's own faces, not with an embedded face of exactly that weight.
 	for _, e := range embeddedFonts() {
+		if f := r.families[e.family]; f != nil && f.app {
+			continue
+		}
 		r.addEmbedded(e.family, e.key, e.name, e.data)
 	}
 	for _, spec := range fontconfigFallbacks() {
@@ -370,9 +426,6 @@ func NewRegistry() *Registry {
 	for _, spec := range systemFallbackFonts() {
 		r.fallbacks = append(r.fallbacks, fallback{font: r.fileFont(fontFile{path: spec.path}), covers: spec.covers})
 	}
-	addPlatformFonts(r)
-	r.last = lastResort(r)
-	return r
 }
 
 // fileFont returns the lazily loaded font of file, shared by every fallback
@@ -381,37 +434,56 @@ func (r *Registry) fileFont(file fontFile) *lazyFont {
 	if l := r.byFile[file]; l != nil {
 		return l
 	}
-	l := &lazyFont{load: func() (*Font, error) { return loadFile(file) }}
+	l := &lazyFont{load: func() (*Font, error) { return r.files.load(file) }}
 	r.byFile[file] = l
 	return l
 }
 
-func loadFile(file fontFile) (*Font, error) {
-	data, err := readFontFile(file.path)
-	if err != nil {
-		return nil, err
-	}
-	f, err := parseFontIndex(file.path, data, file.index)
-	if err != nil {
-		return nil, err
-	}
-	if file.wght != 0 {
-		if err := f.setWeight(data, file.wght); err != nil {
-			return nil, err
-		}
-	}
-	f.path = file.path
-	return f, nil
+// parsedFiles are font files parsed so far, by path and index, so that each
+// weight of a variable font does not parse the file again.
+type parsedFiles map[fontFile]*parsedFile
+
+// parsedFile is a font file read and parsed at its default weight, or the
+// error of doing so.
+type parsedFile struct {
+	data []byte
+	font *Font
+	err  error
 }
 
-func loadFirst(files []fontFile) (*Font, error) {
+// load returns the font of file, at the weight it names.
+func (pf parsedFiles) load(file fontFile) (*Font, error) {
+	key := fontFile{path: file.path, index: file.index}
+	p := pf[key]
+	if p == nil {
+		p = &parsedFile{}
+		if p.data, p.err = readFontFile(file.path); p.err == nil {
+			if p.font, p.err = parseFontIndex(file.path, p.data, file.index); p.err == nil {
+				p.font.path = file.path
+			}
+		}
+		pf[key] = p
+	}
+	if p.err != nil {
+		return nil, p.err
+	}
+	if file.wght == 0 {
+		return p.font, nil
+	}
+	return p.font.withWeight(p.data, file.wght)
+}
+
+func (pf parsedFiles) loadFirst(files []fontFile) (*Font, error) {
 	for _, file := range files {
-		if f, err := loadFile(file); err == nil {
+		if f, err := pf.load(file); err == nil {
 			return f, nil
 		}
 	}
 	return nil, fmt.Errorf("text: none of the font files %v could be loaded", files)
 }
+
+// loadFile loads the font of file, parsing it on its own.
+func loadFile(file fontFile) (*Font, error) { return parsedFiles{}.load(file) }
 
 func (r *Registry) fam(name string) *family {
 	f := r.families[name]
@@ -454,12 +526,21 @@ func (r *Registry) addEmbedded(familyName string, k faceKey, name string, data [
 // to ship a brand font with an application:
 //
 //	registry.Register("Inter", text.Regular, interRegularTTF)
+//
+// A family the app registers is made of the app's faces alone. Registering a
+// face of a built-in family (FamilySans or FamilyMono) replaces the whole
+// family: a weight the app registered no face for is drawn with the nearest
+// one it did, not with the system's face of that weight.
 func (r *Registry) Register(familyName string, w Weight, data []byte) error {
 	font, err := ParseFont(familyName, data)
 	if err != nil {
 		return err
 	}
 	f := r.fam(familyName)
+	if !f.app {
+		f.app = true
+		clear(f.sources)
+	}
 	f.sources[faceKey{w, false}] = &lazyFont{font: font, done: true}
 	clear(f.resolved)
 	return nil
@@ -488,6 +569,10 @@ func (r *Registry) AddFallback(name string, data []byte) error {
 // face for that weight uses its upright face (there is no synthetic slant).
 func (r *Registry) Font(familyName string, w Weight, italic bool) *Font {
 	f := r.families[familyName]
+	if !r.system && (f == nil || !f.app) {
+		r.addSystem()
+		f = r.families[familyName]
+	}
 	if f == nil {
 		familyName, f = FamilySans, r.fam(FamilySans)
 	}
@@ -557,6 +642,7 @@ func weightRank(want, have Weight) int {
 // the platform is asked for a font with the character (fontconfig on Linux),
 // and last comes the embedded Go Regular.
 func (r *Registry) fallbackFor(c rune) *Font {
+	r.addSystem()
 	for _, fb := range r.fallbacks {
 		if fb.covers(c) {
 			if f, err := fb.font.get(); err == nil && f.has(c) {

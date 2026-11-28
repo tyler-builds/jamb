@@ -11,7 +11,7 @@ import (
 // A family with the faces Segoe UI has: 300, 400, 600 and 700.
 func segoeLike(t *testing.T) *Registry {
 	t.Helper()
-	r := &Registry{families: map[string]*family{}}
+	r := &Registry{families: map[string]*family{}, system: true}
 	for _, w := range []Weight{Light, Regular, Semibold, Bold} {
 		if err := r.Register("T", w, goregular.TTF); err != nil {
 			t.Fatal(err)
@@ -39,14 +39,14 @@ func TestWeightMatchingPrefersNearestThenHeavier(t *testing.T) {
 }
 
 func TestEmbeddedFaceComesAfterSystemFaces(t *testing.T) {
-	r := &Registry{families: map[string]*family{}}
+	r := &Registry{families: map[string]*family{}, system: true}
 	r.addSource("T", faceKey{Regular, false}, func() (*Font, error) { return ParseFont("system regular", goregular.TTF) })
 	r.addEmbedded("T", faceKey{Medium, false}, "embedded medium", gomedium.TTF)
 	if got := r.Font("T", Medium, false).Name; got != "system regular" {
 		t.Errorf("Medium resolved to %q, want the family's own Regular face, not an embedded Medium in another typeface", got)
 	}
 	// Without any system face, the embedded face is used.
-	r = &Registry{families: map[string]*family{}}
+	r = &Registry{families: map[string]*family{}, system: true}
 	r.addSource("T", faceKey{Regular, false}, func() (*Font, error) { return nil, errMissing })
 	r.addEmbedded("T", faceKey{Medium, false}, "embedded medium", gomedium.TTF)
 	if got := r.Font("T", Medium, false).Name; got != "embedded medium" {
