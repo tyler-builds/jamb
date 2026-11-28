@@ -9,6 +9,7 @@ import (
 
 	"github.com/tyler-builds/jamb/internal/dmabuf"
 	"github.com/tyler-builds/jamb/internal/platform"
+	"github.com/tyler-builds/jamb/internal/platform/linux"
 	"github.com/tyler-builds/jamb/internal/render"
 	"github.com/tyler-builds/jamb/internal/render/vulkan"
 	"github.com/tyler-builds/jamb/internal/scene"
@@ -44,8 +45,19 @@ func osPrepareDevice() {
 	}
 	ready := make(chan struct{})
 	gpuPrepared = ready
+	// The device is created on the compositor's GPU, with only that GPU's
+	// driver loaded (see vulkan.NewDevice). The compositor is asked on a
+	// connection of the goroutine's own, as the app's opens beside it; a
+	// connection handed over in WAYLAND_SOCKET is the only one there is.
+	ask := os.Getenv("WAYLAND_SOCKET") == ""
 	go func() {
-		gpuPrepResult.dev, gpuPrepResult.err = vulkan.NewDevice()
+		var main *dmabuf.Device
+		if ask {
+			if dev, ok := linux.CompositorDevice(); ok {
+				main = &dev
+			}
+		}
+		gpuPrepResult.dev, gpuPrepResult.err = vulkan.NewDevice(main)
 		close(ready)
 	}()
 }
@@ -100,15 +112,20 @@ func newGPURenderer(w platform.Window) (render.Renderer, error) {
 			res = gpuPrepResult
 			gpuPrepared, gpuPrepResult = nil, gpuResult{}
 		} else {
-			res.dev, res.err = vulkan.NewDevice()
+			var main *dmabuf.Device
+			if dev, ok := s.MainDevice(); ok {
+				main = &dev
+			}
+			res.dev, res.err = vulkan.NewDevice(main)
 		}
 		if res.err != nil {
 			return nil, res.err
 		}
 		gpu = res.dev
-		// The device was chosen before the compositor named its own. On a
-		// machine with several GPUs, draw on that one when it qualifies, so
-		// frames are not copied between GPUs. When it does not, the renderer
+		// The device may have been chosen before the compositor named its
+		// own, when asking it failed. On a machine with several GPUs, draw
+		// on that one when it qualifies, so frames are not copied between
+		// GPUs. When it does not, the renderer
 		// shares its frames with that GPU through system memory, or the
 		// window is drawn on the CPU (see vulkan.Renderer.setup).
 		if main, ok := s.MainDevice(); ok && !gpu.OnDevice(main) {
@@ -174,7 +191,7 @@ func (b *bootRenderer) BeginFrame(width, height int, clear scene.Color) error {
 		if err == nil {
 			b.Renderer.Close()
 			b.Renderer = r
-			application.dev.tracef("window moved to the GPU %v after process start", time.Since(processStart))
+			application.dev.tracef("window moved to the GPU %v after process start (%s)", time.Since(processStart), gpu.Drivers())
 		} else if !gpuReported {
 			gpuReported = true
 			fmt.Fprintf(os.Stderr, "jamb: drawing on the CPU: %v\n", err)

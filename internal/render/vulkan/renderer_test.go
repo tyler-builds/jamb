@@ -57,7 +57,7 @@ func (memBuffer) Destroy()   {}
 // every modifier the device renders.
 func newTestDevice(t testing.TB) (*Device, *memSurface) {
 	t.Helper()
-	d, err := NewDevice()
+	d, err := NewDevice(nil)
 	if err != nil {
 		t.Skipf("no Vulkan device: %v", err)
 	}

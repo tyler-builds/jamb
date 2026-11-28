@@ -15,7 +15,10 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -67,6 +70,9 @@ type Device struct {
 	// prefer is the device to choose when several qualify: the compositor's.
 	prefer    dmabuf.Device
 	hasPrefer bool
+	// direct names the drivers the instance was given with direct driver
+	// loading, the only ones it loaded; empty when the loader chose them all.
+	direct []string
 
 	phys       uintptr
 	name       string
@@ -113,12 +119,31 @@ type Device struct {
 
 // NewDevice loads Vulkan and creates the device and the pipelines every
 // window shares. Call it once; NewRenderer adds a window to it.
-func NewDevice() (*Device, error) {
+//
+// compositor, when not nil, is the DRM device the compositor composites with.
+// The device is created on it when it qualifies, and only its Vulkan driver is
+// loaded (see compositorDrivers). When that instance has no device that
+// qualifies, NewDevice creates one with every installed driver.
+func NewDevice(compositor *dmabuf.Device) (*Device, error) {
 	if err := loadLibrary(); err != nil {
 		return nil, err
 	}
-	d := &Device{textures: map[uint64]*gpuTexture{}}
-	if err := d.createInstance(); err != nil {
+	if compositor != nil {
+		if drivers := compositorDrivers(*compositor); len(drivers) > 0 {
+			d := newDevice(compositor)
+			if err := d.createInstance(drivers); err == nil {
+				if err := d.create(); err == nil {
+					for _, dr := range drivers {
+						d.direct = append(d.direct, filepath.Base(dr.path))
+					}
+					return d, nil
+				}
+				d.Close()
+			}
+		}
+	}
+	d := newDevice(compositor)
+	if err := d.createInstance(nil); err != nil {
 		return nil, err
 	}
 	if err := d.create(); err != nil {
@@ -126,6 +151,23 @@ func NewDevice() (*Device, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+func newDevice(compositor *dmabuf.Device) *Device {
+	d := &Device{textures: map[uint64]*gpuTexture{}}
+	if compositor != nil {
+		d.prefer, d.hasPrefer = *compositor, true
+	}
+	return d
+}
+
+// Drivers names the Vulkan drivers the device's instance loaded, for
+// diagnostics.
+func (d *Device) Drivers() string {
+	if len(d.direct) == 0 {
+		return "every installed Vulkan driver"
+	}
+	return "the compositor's Vulkan driver only: " + strings.Join(d.direct, ", ")
 }
 
 // Adapter names the GPU the device runs on, for diagnostics.
@@ -138,15 +180,32 @@ func (d *Device) OnDevice(dev dmabuf.Device) bool { return slices.Contains(d.drm
 // the compositor composites with, so frames are not copied between GPUs.
 func (d *Device) Prefer(dev dmabuf.Device) { d.prefer, d.hasPrefer = dev, true }
 
-func (d *Device) createInstance() error {
+// createInstance creates the instance. With drivers, it is given those
+// drivers alone, with VK_LUNARG_direct_driver_loading in exclusive mode; a
+// loader without the extension fails it.
+func (d *Device) createInstance(drivers []directDriver) error {
 	app := applicationInfo{sType: stApplicationInfo, pApplicationName: cstr("jamb"), pEngineName: cstr("jamb"),
 		apiVersion: vkMakeVersion(1, 1)}
 	info := instanceCreateInfo{sType: stInstanceCreateInfo, pApplicationInfo: &app}
+	var list *directDriverLoadingList
+	if len(drivers) > 0 {
+		infos := make([]directDriverLoadingInfo, len(drivers))
+		for i, dr := range drivers {
+			infos[i] = directDriverLoadingInfo{sType: stDirectDriverLoadingInfo, pfnGetInstanceProcAddr: dr.getInstanceProcAddr}
+		}
+		list = &directDriverLoadingList{sType: stDirectDriverLoadingList, mode: directDriverLoadingModeExclusive,
+			driverCount: uint32(len(infos)), pDrivers: &infos[0]}
+		info.pNext = unsafe.Pointer(list)
+		info.enabledExtensionCount = 1
+		info.ppEnabledExtensionNames = cstrs([]string{"VK_LUNARG_direct_driver_loading"})
+	}
 	fn := instanceProc(0, "vkCreateInstance")
 	if fn == 0 {
 		return errors.New("vulkan: the loader lacks vkCreateInstance")
 	}
-	if err := check("vkCreateInstance", call(fn, uintptr(unsafe.Pointer(&info)), 0, uintptr(unsafe.Pointer(&d.instance)))); err != nil {
+	err := check("vkCreateInstance", call(fn, uintptr(unsafe.Pointer(&info)), 0, uintptr(unsafe.Pointer(&d.instance))))
+	runtime.KeepAlive(list)
+	if err != nil {
 		return err
 	}
 	return loadFuncs(&d.vki, func(name string) uintptr { return instanceProc(d.instance, name) })

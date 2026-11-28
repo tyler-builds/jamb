@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 
 	"github.com/tyler-builds/jamb/internal/dmabuf"
@@ -47,6 +48,42 @@ func bindDmabuf(c *wl.Conn, registry *wl.Proxy, name, version uint32) *linuxDmab
 		m.p.Send(2, wl.NewID{P: m.feedback}) // get_default_feedback
 	}
 	return m
+}
+
+// CompositorDevice asks the compositor for the device it composites with: the
+// main device of zwp_linux_dmabuf_v1's default feedback (version 4). It asks
+// on a connection of its own, which it closes again, so it may be called from
+// any goroutine before the app's connection is open: the GPU renderer uses it
+// to load only that device's driver while the first window opens. It reports
+// false when the compositor names no device, and when WAYLAND_SOCKET is set,
+// since that socket is the app's only connection.
+func CompositorDevice() (dmabuf.Device, bool) {
+	if os.Getenv("WAYLAND_SOCKET") != "" {
+		return dmabuf.Device{}, false
+	}
+	c, err := wl.Connect()
+	if err != nil {
+		return dmabuf.Device{}, false
+	}
+	defer c.Close()
+	var name, version uint32
+	registry := c.NewProxy("wl_registry", 1, func(op uint16, dec *wl.Decoder) {
+		if op == 0 { // global(name, interface, version)
+			n, iface, v := dec.Uint(), dec.String(), dec.Uint()
+			if iface == "zwp_linux_dmabuf_v1" {
+				name, version = n, v
+			}
+		}
+	})
+	c.Display.Send(1, wl.NewID{P: registry}) // get_registry
+	if err := c.Roundtrip(); err != nil || version < 4 {
+		return dmabuf.Device{}, false
+	}
+	m := bindDmabuf(c, registry, name, version)
+	if err := c.Roundtrip(); err != nil {
+		return dmabuf.Device{}, false
+	}
+	return m.main, m.hasMain
 }
 
 func (m *linuxDmabuf) event(op uint16, d *wl.Decoder) {

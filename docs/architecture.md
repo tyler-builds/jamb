@@ -157,10 +157,24 @@ share only the types of `internal/dmabuf`.
   is. The device needs Vulkan 1.1 and `VK_KHR_external_memory_fd`,
   `VK_EXT_external_memory_dma_buf` and `VK_EXT_image_drm_format_modifier`. Software
   rasterizers (lavapipe) are skipped, since the CPU renderer is as fast.
-- **Choosing the GPU.** A discrete GPU is preferred to an integrated one. When the
-  compositor names the GPU it composites with (`zwp_linux_dmabuf_v1` version 4, with
-  `VK_EXT_physical_device_drm`), that GPU is used when it qualifies, so frames are
-  not copied between GPUs.
+- **Loading only the compositor's driver.** Left to itself, the Vulkan loader opens
+  every installed driver and keeps each one loaded, including lavapipe, which links
+  LLVM: on a desktop with an NVIDIA GPU that added about 30 MB of resident memory and
+  25 to 75 ms to `vkCreateInstance`. So while the first window opens, a goroutine asks
+  the compositor for its GPU on a short Wayland connection of its own, reads that
+  GPU's kernel driver from `/sys/dev/char/MAJOR:MINOR/device/driver`, finds the ICD
+  manifests named after it (`nvidia_icd*.json` for `nvidia`) in the loader's search
+  directories, loads the libraries they name, and creates the instance with
+  `VK_LUNARG_direct_driver_loading` in exclusive mode, so the loader opens no other
+  driver. When a loader variable that chooses drivers is set (`VK_DRIVER_FILES`,
+  `VK_LOADER_DRIVERS_SELECT` and the like), the kernel driver is unknown, a manifest
+  cannot be read, the loader lacks the extension, or that instance has no GPU that
+  qualifies, the instance is created with every driver, as before. `JAMB_TRACE`
+  reports which it was, in its "window moved to the GPU" line.
+- **Choosing the GPU.** When the compositor names the GPU it composites with
+  (`zwp_linux_dmabuf_v1` version 4, with `VK_EXT_physical_device_drm`), that GPU is
+  used when it qualifies, so frames are not copied between GPUs. Otherwise a discrete
+  GPU is preferred to an integrated one.
 - **Images.** A window's images are B8G8R8A8 (`DRM_FORMAT_ARGB8888`), premultiplied.
   On the compositor's GPU they are in the GPU's memory, with the format modifier the
   driver prefers among those the compositor imports. For a compositor on another GPU
