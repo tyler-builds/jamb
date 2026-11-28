@@ -78,6 +78,13 @@ ui.Text(body).HighlightMatches(query, ui.Highlight{Background: t.AccentSoft, Col
   The fonts are parsed while the first window opens; data that is not a font makes
   `RunE` return an error. A registered family has upright faces only, so italic text
   in it uses the upright face.
+
+  Registering under the name `""` replaces the UI font, and `"mono"` the monospace
+  font. The app's faces then make up the whole family: a weight the app gave no face
+  for uses the nearest one it gave, never the system's face of that weight. An app
+  that replaces the UI font also starts sooner on Linux, since its first window
+  doesn't wait for fontconfig; the system's fonts are looked up in the background for
+  text that falls back to them.
 - A weight the family has no face for uses the nearest face, and the heavier
   one on a tie, as Windows' DirectWrite does. Medium (500) in Segoe UI, which
   has Regular and Semibold faces, is drawn Semibold. The family's own faces

@@ -295,7 +295,7 @@ func fcFaceFor(pattern string, k faceKey) (fcFace, bool) {
 	if f.variable {
 		// A variable font, as Fedora ships Noto Sans, has every weight in one
 		// file: it is drawn at the weight asked for, and loading it fails when
-		// its weight axis does not reach that weight (see Font.setWeight).
+		// its weight axis does not reach that weight (see Font.withWeight).
 		f.file.wght = k.w
 	} else if d := otWeight(f.weight) - int32(k.w); d <= -50 || d >= 50 {
 		return fcFace{}, false
