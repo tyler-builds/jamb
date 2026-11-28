@@ -49,4 +49,5 @@ jamb to an app; the other pages cover one topic each.
 - [Web](web.md): building an app as a web page, and what a page does (experimental).
 - [Architecture and internals](architecture.md): the repository layout, the architecture and frame pipeline, and GPU device loss.
 - [Comparison with GPUI](comparison-gpui.md): the same hello-world app built with jamb and with GPUI, measured.
+- [Comparison with Rune](comparison-rune.md): the same hello-world app built with jamb and with Rune on Linux, measured, and the two frameworks compared.
 - [Status and known limitations](status.md): the milestone status, the known limitations, and the next steps.
