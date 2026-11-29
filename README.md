@@ -68,15 +68,15 @@ func main() {
 In the module that holds it, add jamb and run the app:
 
 ```
-go get github.com/tyler-builds/jamb@v0.9.1
+go get github.com/tyler-builds/jamb@v0.9.2
 go mod tidy    # records the checksums of jamb's own dependencies
 go run .
 ```
 
-The `jamb` command is a separate module, whose latest release is `cmd/jamb/v0.4.4`:
+The `jamb` command is a separate module, whose latest release is `cmd/jamb/v0.4.5`:
 
 ```
-go install github.com/tyler-builds/jamb/cmd/jamb@v0.4.4
+go install github.com/tyler-builds/jamb/cmd/jamb@v0.4.5
 ```
 
 The repository includes seven examples. From a clone of the repository, run them with:
