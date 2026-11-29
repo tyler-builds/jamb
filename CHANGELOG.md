@@ -9,6 +9,19 @@ them in here.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-29
+
+### Added
+
+- The `update` package keeps an app up to date from its releases. A `Source` names the latest one:
+  `update.GitHub` reads a repository's releases, `update.Feed` reads a JSON file published with the
+  builds wherever they are hosted (S3, R2, a CDN, any web server), and an app can implement its own.
+  `Check` looks for a newer release in the background, at most once per interval, with an unchanged
+  answer a cheap 304. On Windows, the release's installer or zip is downloaded and checked against its
+  SHA-256, and `Install` puts it in place and starts the new version, which waits
+  for the old one to quit with `WaitForPrevious`. Elsewhere `State` only says a newer release is out.
+  See [Updates](docs/updates.md).
+
 ## [0.9.2] - 2026-11-28
 
 The `jamb` command is released with it as `cmd/jamb/v0.4.5`, with the `jamb package` installer fixes
@@ -1519,7 +1532,8 @@ signals. This is the first release, and the API may change before 1.0.
 - Text is held in a persistent rope with a line index.
 - Startup and idle figures are measured in [BENCHMARKS.md](BENCHMARKS.md).
 
-[Unreleased]: https://github.com/tyler-builds/jamb/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/tyler-builds/jamb/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/tyler-builds/jamb/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/tyler-builds/jamb/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/tyler-builds/jamb/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/tyler-builds/jamb/compare/v0.8.10...v0.9.0
