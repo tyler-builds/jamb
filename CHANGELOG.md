@@ -9,6 +9,48 @@ them in here.
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-11-28
+
+The `jamb` command is released with it as `cmd/jamb/v0.4.5`, with the `jamb package` installer fixes
+below.
+
+### Added
+
+- `app.Window.Icon` gives a window an icon from an image on Windows, drawn at each size Windows
+  shows. Nil uses the executable's icon.
+
+### Changed
+
+- An app that registers its own UI font with `app.Font("", ...)` no longer waits for the system's fonts when it
+  starts: they are looked up when text first needs them. On Linux this takes fontconfig off the first frame.
+- Registering a face for a built-in family (`""` or `"mono"`) with `app.Font` replaces the whole family. A weight the
+  app gave no face for now uses the nearest one it gave instead of the system's face, so one window no longer mixes
+  two typefaces.
+- On Linux, jamb loads only the Vulkan driver of the compositor's GPU, with `VK_LUNARG_direct_driver_loading`, instead
+  of every installed driver. Mesa's software driver (lavapipe) and the LLVM library it links are no longer loaded, which
+  takes about 30 MB off a hello-world app's resident memory on a desktop with an NVIDIA GPU, and moves the window to
+  the GPU sooner. jamb falls back to every driver when a loader variable such as `VK_DRIVER_FILES` is set, or when the
+  compositor's driver cannot be found or has no GPU that qualifies.
+
+### Fixed
+
+- An app with an `AppID` sets it at startup on each Start menu shortcut to its executable that
+  lacks it, so a shortcut pinned from the Start menu and the running app are one taskbar button.
+  This covers shortcuts the installer's stamp did not reach: one the user made for a zip install,
+  one from an older installer, or a stamp that failed.
+- The `jamb package` installer no longer gives its shortcut `identityName` as its AppID when the
+  AppID check finds that the app sets none, since the pinned shortcut would then be a taskbar
+  button apart from the app.
+- On Windows, every window now has an icon: in its title bar, on its taskbar button and the
+  button's thumbnail, and in Alt+Tab. Windows had none, so the taskbar showed a blurry, stretched
+  fallback and the thumbnail's title row no icon. The small and big icons come from the icon that
+  `jamb package` embeds, each at the exact size of the window's DPI, and are made again when the
+  window moves to a monitor with another scale. A program without an icon resource runs as before.
+- `jamb package` embeds the icon at the in-between sizes too (20, 28, 36, 40, 56, 72, 80 and 96
+  px), so no display scale up to 300% stretches it.
+- A variable font, such as Fedora's Noto Sans, is parsed once for all its weights instead of once per weight, which
+  cut the time to the first frame of a hello-world app on Linux from about 36 ms to 28 ms and its memory by about 6 MB.
+
 ## [0.9.1] - 2026-11-20
 
 ### Added
@@ -1477,7 +1519,8 @@ signals. This is the first release, and the API may change before 1.0.
 - Text is held in a persistent rope with a line index.
 - Startup and idle figures are measured in [BENCHMARKS.md](BENCHMARKS.md).
 
-[Unreleased]: https://github.com/tyler-builds/jamb/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/tyler-builds/jamb/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/tyler-builds/jamb/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/tyler-builds/jamb/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/tyler-builds/jamb/compare/v0.8.10...v0.9.0
 [0.8.10]: https://github.com/tyler-builds/jamb/compare/v0.8.9...v0.8.10
