@@ -199,6 +199,7 @@ The full documentation is in [docs/](docs/README.md). Each page covers one topic
 - [Tools](docs/tools.md): `jamb dev`, the visual inspector, environment variables, tracing, scripted runs,
   headless testing, and accessibility checks.
 - [Packaging](docs/packaging.md): `jamb package`, `jamb.json`, the installer, MSIX, and signing.
+- [Updates](docs/updates.md): updating an app from its releases on GitHub, S3 or any web server.
 - [Architecture](docs/architecture.md): the repository layout, the rendering pipeline, and GPU device loss.
 - [Comparison with GPUI](docs/comparison-gpui.md): the hello-world app built with jamb and with GPUI.
 - [Comparison with Rune](docs/comparison-rune.md): the hello-world app built with jamb and with Rune, on Linux.

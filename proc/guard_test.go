@@ -17,6 +17,7 @@ import (
 var allowed = map[string]string{
 	"proc/proc.go":             "it is the helper",
 	"cmd/jamb/":                "a console tool: what it runs (go build, a signing tool that may ask for a PIN, the app in development) shares its console on purpose; the one GUI app it runs in the background is hidden by hideProcess",
+	"update/install.go":        "it starts the new version of the app after an update, a GUI program the user should see, which Hide would start with its window hidden",
 	"examples/term/session.go": "the shell runs in a pseudo terminal the example draws, not in a console window",
 }
 

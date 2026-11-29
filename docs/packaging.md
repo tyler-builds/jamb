@@ -154,7 +154,8 @@ from a script that jamb generates from `jamb.json`. The installer:
   such as under AppData, in place.
 
 Close the app before installing or uninstalling it. Silent installs use `/S`, and
-`/D=PATH` (last on the command line) chooses another folder.
+`/D=PATH` (last on the command line) chooses another folder. The `update` package
+installs a newer release this way from within the app (see [Updates](updates.md)).
 
 ## Signing
 
