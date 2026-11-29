@@ -211,9 +211,11 @@ The milestone status, and the known limitations and next steps.
 - **Packaging.** Windows only (see [Packaging](packaging.md#packaging)). Not done: Store
   submission (the MSIX is uploaded by hand), a machine-wide installer, file
   associations and capabilities beyond `runFullTrust`, localized resources, the
-  wide and splash logos and target-size logos of the MSIX, and automatic updates.
-  The installer has been run only on Windows 11, and its upgrade over an older
-  version has not been tested. The arm64 build is compiled but has not been run.
+  wide and splash logos and target-size logos of the MSIX, and automatic updates of
+  the MSIX (the `update` package updates the installer and zip builds from their
+  releases; see [Updates](updates.md)). The installer has been run only
+  on Windows 11, where installing a newer version over an older one has been done
+  by hand. The arm64 build is compiled but has not been run.
   The MSIX install steps are for a person to run; the SDK tools check the
   package's structure.
 - **Accessibility.** Phases A, B and C, and the automated parts of phase E, of
