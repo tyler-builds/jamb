@@ -10,8 +10,9 @@ import (
 	"github.com/tyler-builds/jamb/internal/platform"
 )
 
-// On an iPhone or an iPad, a page that has the host script takes text input in
-// an editable element (contenteditable, plain text only) that lies over the
+// On an iPhone or an iPad, and in Chromium and Safari on a computer (see
+// editablePage), a page that has the host script takes text input in an
+// editable element (contenteditable, plain text only) that lies over the
 // focused field, in place of the textarea, and lays the field's text out as
 // the field does: built by the host script (jamb.js) from the field's runs
 // (platform.TextContext.Runs), each piece of text in a span in the face the
@@ -21,7 +22,8 @@ import (
 // keyboard trackpad, which moves the caret by where the characters are on
 // screen, finds under the finger the character the field draws there. The
 // faces are the font files jamb holds, given to the page as FontFaces, with
-// nothing fetched again.
+// nothing fetched again. On a computer, the browser's marks of misspelled words
+// in the element fall under the words the field draws.
 //
 // The element's text is the field's text around the caret, as a textarea's
 // would be (see mirror.go): its spans hold nothing else, and the browser's
@@ -143,7 +145,7 @@ func lineStart(runs []platform.TextRun, i int) (start, line int) {
 // the element holds.
 func (w *window) layoutArea(c platform.TextContext, lo, hi int) {
 	f := w.text.field
-	if !w.text.overlay || f.fontSize == 0 || len(c.Runs) == 0 {
+	if !w.overlaid() || f.fontSize == 0 || len(c.Runs) == 0 {
 		return
 	}
 	desc := w.layoutDesc(c.Text, c.Runs, c.Faces, lo, hi, w.scale)

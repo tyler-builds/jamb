@@ -190,6 +190,11 @@ type TextContext struct {
 	// Purpose says what the field holds: whether words in it are corrected
 	// and capitalized, and which keys a phone's keyboard shows.
 	Purpose TextPurpose
+	// Autofill is what a browser, a password manager or a phone's keyboard
+	// may fill the field with: a token of the HTML autocomplete attribute,
+	// such as "username", "current-password", "email" or "one-time-code",
+	// or empty for nothing. A window that fills no fields ignores it.
+	Autofill string
 	// Multiline is set for a field that takes new lines, and Enter says what
 	// the Enter key does in the field, for its label on a phone's keyboard.
 	Multiline bool
@@ -292,6 +297,9 @@ const (
 	PurposeTel
 	// PurposeSearch is a search's query: corrected as prose, with a search key.
 	PurposeSearch
+	// PurposeName is a name, of a person or a place: nothing is corrected,
+	// and each word starts with a capital.
+	PurposeName
 )
 
 // EnterKey is what the Enter key does in a text field (see TextContext).
@@ -589,6 +597,11 @@ const (
 	// in the focused text field: Start is the selection's anchor and End its
 	// caret, as byte offsets in the text of the TextContext.
 	EventTextSelect
+	// EventTextFill is sent when a browser or a password manager fills the
+	// focused text field with Text, replacing all of its text, in a field that
+	// shows the window none of it (see TextContext.HasText), as a masked one:
+	// the window cannot say which of its bytes Text replaces.
+	EventTextFill
 )
 
 // GesturePhase says where a gesture is, for an EventGesture.

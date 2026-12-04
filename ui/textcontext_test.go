@@ -16,6 +16,7 @@ type textHost interface {
 	TextContext() uihost.TextContext
 	TextEdit(start, end int, s string)
 	TextSelect(anchor, caret int)
+	TextFill(s string)
 }
 
 func hostText(u *uitest.UI) textHost { return uihost.Of(u.Runtime()).(textHost) }
@@ -260,5 +261,219 @@ func TestTextContextRuns(t *testing.T) {
 	}
 	if c.WrapWidth <= 0 {
 		t.Errorf("a text area's lines wrap at %v", c.WrapWidth)
+	}
+}
+
+// A field says what a browser may fill it with, and a field with Autofill and no
+// Purpose takes the purpose of what it holds. A masked field is filled with the
+// current password unless it is given another token, and reports where it shows
+// its text, though not its text. A one-time code input is a single line of
+// digits filled with a code.
+func TestTextContextAutofill(t *testing.T) {
+	user, pw, newPW, name, mail, city, code, pin := ui.NewSignal(""), ui.NewSignal("x"), ui.NewSignal(""), ui.NewSignal(""),
+		ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(user).Key("user").Label("User").Autofill(ui.AutofillUsername),
+			ui.TextInput(pw).Key("pw").Label("Password").Masked(),
+			ui.TextInput(newPW).Key("new").Label("New password").Masked().Autofill(ui.AutofillNewPassword),
+			ui.TextInput(name).Key("name").Label("Name").Autofill(ui.AutofillName),
+			ui.TextInput(mail).Key("mail").Label("Email").Autofill(ui.AutofillEmail),
+			ui.TextInput(city).Key("city").Label("City").Autofill(ui.AutofillCity).Purpose(ui.PurposeText),
+			ui.OTPInput("Code", code, 6).Key("code"),
+			ui.OTPInput("PIN", pin, 4).Key("pin").Masked().Alphanumeric(),
+		)
+	})
+	h := hostText(u)
+	const purposeName = 9
+	for _, f := range []struct {
+		key      string
+		hasText  bool
+		purpose  uint8
+		autofill string
+	}{
+		{"user", true, purposeVerbatim, "username"},
+		{"pw", false, purposePassword, "current-password"},
+		{"new", false, purposePassword, "new-password"},
+		{"name", true, purposeName, "name"},
+		{"mail", true, purposeEmail, "email"},
+		{"city", true, purposeText, "address-level2"},
+		{"code", false, purposeNumber, "one-time-code"},
+		{"pin", false, purposeVerbatim, ""},
+	} {
+		u.Get(f.key).Click()
+		u.Frame()
+		c := h.TextContext()
+		if !c.Focused || c.HasText != f.hasText || c.Purpose != f.purpose || c.Autofill != f.autofill || c.Multiline {
+			t.Errorf("%s: context %+v; want text shown %v, purpose %d, autofill %q, one line", f.key, c, f.hasText, f.purpose,
+				f.autofill)
+		}
+	}
+	u.Get("pw").Click()
+	u.Frame()
+	if c := h.TextContext(); c.Box[2] <= 0 || c.Box[3] <= 0 || c.Text != "" {
+		t.Errorf("a masked field reports its box %v and its text %q, want its box and no text", c.Box, c.Text)
+	}
+	// A one-time code input is text input, at its boxes, for which a page shows
+	// a phone's keyboard.
+	u.Get("code").Click()
+	u.Frame()
+	if c := h.TextContext(); c.Enter != enterDone {
+		t.Errorf("a one-time code's Enter is %d, want Done", c.Enter)
+	}
+	rh := uihost.Of(u.Runtime()).(interface{ TextInputRect() (ui.Rect, bool) })
+	if r, ok := rh.TextInputRect(); !ok || r.W <= 0 || r.H <= 0 {
+		t.Errorf("a focused one-time code input reports text input %v at %v, want its boxes", ok, r)
+	}
+}
+
+// When the window gets shorter, as a page does when a phone's keyboard comes up
+// over it, the focused field's caret scrolls back into view.
+func TestCaretRevealedWhenWindowShrinks(t *testing.T) {
+	v := ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Grow(1).ScrollY().Children(
+			ui.Div().Height(ui.Px(500)).Shrink(0),
+			ui.TextInput(v).Key("field").Label("Field"),
+			ui.Div().Height(ui.Px(400)).Shrink(0),
+		)
+	}, uitest.Size(400, 600))
+	u.Get("field").Click()
+	u.Frame()
+	if b := u.Get("field").Bounds(); b.Y+b.H > 600 {
+		t.Fatalf("the field is at %v before the window shrinks", b)
+	}
+	u.Runtime().SetViewport(400, 300, 1)
+	u.Frame()
+	u.Frame()
+	if b := u.Get("field").Bounds(); b.Y+b.H > 300 || b.Y < 0 {
+		t.Errorf("after the window shrank to 300 high, the field is at %v", b)
+	}
+}
+
+// A browser's fill replaces all of a field's text, a masked one's too, as one
+// edit that Undo takes back; a one-time code input takes the whole code.
+func TestTextFill(t *testing.T) {
+	pw, code := ui.NewSignal(""), ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(pw).Key("pw").Label("Password").Masked(),
+			ui.OTPInput("Code", code, 6).Key("code"),
+		)
+	})
+	h := hostText(u)
+	u.Get("pw").Click()
+	u.Type("half")
+	h.TextFill("saved-one")
+	u.Frame()
+	h.TextFill("saved-two")
+	u.Frame()
+	if pw.Get() != "saved-two" {
+		t.Fatalf("after two fills over typed text the field holds %q, want the second fill", pw.Get())
+	}
+	u.Press("Ctrl+Z")
+	if pw.Get() != "saved-one" {
+		t.Errorf("Undo after the second fill leaves %q, want the first", pw.Get())
+	}
+	u.Press("Ctrl+Z")
+	if pw.Get() != "half" {
+		t.Errorf("Undo after the first fill leaves %q, want the typed text", pw.Get())
+	}
+	u.Get("code").Click()
+	u.Type("123456")
+	h.TextFill("654321")
+	u.Frame()
+	if code.Get() != "654321" {
+		t.Errorf("a fill of a full one-time code gives %q, want the new code", code.Get())
+	}
+}
+
+// AutofillOff leaves a field's purpose as it is without Autofill: prose, or
+// verbatim for a field with a format.
+func TestAutofillOffKeepsPurpose(t *testing.T) {
+	note, phone := ui.NewSignal(""), ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(note).Key("note").Label("Note").Autofill(ui.AutofillOff),
+			ui.TextInput(phone).Key("phone").Label("Phone").Format(ui.TemplateFormat("(999) 999-9999")).
+				Autofill(ui.AutofillOff),
+		)
+	})
+	h := hostText(u)
+	for _, f := range []struct {
+		key     string
+		purpose uint8
+	}{{"note", purposeText}, {"phone", purposeVerbatim}} {
+		u.Get(f.key).Click()
+		u.Frame()
+		if c := h.TextContext(); c.Purpose != f.purpose || c.Autofill != "off" {
+			t.Errorf("%s with AutofillOff: purpose %d, autofill %q; want %d and off", f.key, c.Purpose, c.Autofill, f.purpose)
+		}
+	}
+}
+
+// A field for an email address or a phone number is filled with the user's own
+// unless it is given another Autofill, AutofillOff included; no other purpose
+// says what to fill, and a text area fills nothing.
+func TestAutofillOfPurpose(t *testing.T) {
+	sig := func() *ui.Signal[string] { return ui.NewSignal("") }
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(sig()).Key("email").Label("Email").Purpose(ui.PurposeEmail),
+			ui.TextInput(sig()).Key("tel").Label("Phone").Purpose(ui.PurposeTel),
+			ui.TextInput(sig()).Key("phone").Label("Phone").Purpose(ui.PurposeTel).
+				Format(ui.TemplateFormat("(999) 999-9999")),
+			ui.TextInput(sig()).Key("user").Label("User").Purpose(ui.PurposeEmail).Autofill(ui.AutofillUsername),
+			ui.TextInput(sig()).Key("other").Label("Their email").Purpose(ui.PurposeEmail).Autofill(ui.AutofillOff),
+			ui.TextInput(sig()).Key("plain").Label("Plain"),
+			ui.TextInput(sig()).Key("url").Label("Site").Purpose(ui.PurposeURL),
+			ui.TextArea(sig()).Key("area").Label("Emails").Purpose(ui.PurposeEmail),
+		)
+	})
+	h := hostText(u)
+	const purposeTel = 7
+	for _, f := range []struct {
+		key      string
+		purpose  uint8
+		autofill string
+	}{
+		{"email", purposeEmail, "email"},
+		{"tel", purposeTel, "tel"},
+		{"phone", purposeTel, "tel"},
+		{"user", purposeEmail, "username"},
+		{"other", purposeEmail, "off"},
+		{"plain", purposeText, ""},
+		{"url", purposeEmail + 1, ""}, // PurposeURL
+		{"area", purposeEmail, ""},
+	} {
+		u.Get(f.key).Click()
+		u.Frame()
+		if c := h.TextContext(); c.Purpose != f.purpose || c.Autofill != f.autofill {
+			t.Errorf("%s: purpose %d, autofill %q; want %d and %q", f.key, c.Purpose, c.Autofill, f.purpose, f.autofill)
+		}
+	}
+}
+
+// A phone number filled into a field with a template takes the digits of the
+// national number: the country code a browser fills it with does not fit.
+func TestTextFillFormattedPhone(t *testing.T) {
+	phone := ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.TextInput(phone).Key("phone").Label("Phone").Purpose(ui.PurposeTel).
+			Format(ui.TemplateFormat("(999) 999-9999"))
+	})
+	h := hostText(u)
+	u.Get("phone").Click()
+	for _, fill := range []string{"+1 555-123-4567", "+15551234567", "1-555-123-4567", "(555) 123-4567", "555.123.4567"} {
+		h.TextFill(fill)
+		u.Frame()
+		if phone.Get() != "5551234567" {
+			t.Errorf("a fill of %q gives %q, want 5551234567", fill, phone.Get())
+		}
+	}
+	h.TextFill("555-1234")
+	u.Frame()
+	if phone.Get() != "5551234" {
+		t.Errorf("a fill of a shorter number gives %q, want its digits", phone.Get())
 	}
 }

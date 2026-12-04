@@ -348,12 +348,16 @@ func (d *DivElement) OnGridColumns(fn func(n int)) *DivElement { d.watches().gri
 // An element that is not displayed (see Display) is not reported.
 func (d *DivElement) OnResize(fn func(w, h float32)) *DivElement { d.watches().resize = fn; return d }
 
-// divWatch holds the functions that report on an element after layout or paint.
-// Few elements set one, so they share a pointer and DivElement keeps its size.
+// divWatch holds the functions that report on an element after layout or paint,
+// and what an element that takes typed text holds. Few elements set one, so they
+// share a pointer and DivElement keeps its size.
 type divWatch struct {
 	gridCols   func(n int)         // see OnGridColumns
 	resize     func(w, h float32)  // see OnResize
 	textSelect func(TextSelection) // see OnTextSelect
+	// typed is what an element with OnTextInput takes, for input methods (see
+	// hostTextContext); nil for text typed as it is, on any number of lines.
+	typed *typedText
 }
 
 func (d *DivElement) watches() *divWatch {

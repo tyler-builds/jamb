@@ -7,8 +7,9 @@
 //
 // The app then has the script deliver the display's frames, the pointer, wheel
 // and key events of its canvas, and the edits and the selection of its hidden
-// textarea, or on iOS its editable element, to which the script writes the
-// focused text field's text, and lays it out (see layout). The script calls functions that the app exports, with numbers, and then runs the
+// textarea, its input or its editable element, to which the script writes the
+// focused text field's text, and lays it out (see layout). The script calls
+// functions that the app exports, with numbers, and then runs the
 // app's scheduler, so the app handles each event, and draws each frame, before
 // the browser's callback ends.
 //
@@ -20,7 +21,9 @@
   "use strict";
   let app = null; // the app's exports
   let canvas = null;
-  let area = null; // the app's hidden textarea
+  let area = null; // the element that takes text input: the app's hidden textarea, or another (see use)
+  let selecting = false; // the document's selectionchange is listened to
+  const marking = new WeakSet(); // the elements that show the browser's marks of misspelled words (see text)
   let text = 0; // the address and the size of the app's buffer for an event's strings
   let textSize = 0;
   let closed = true;
@@ -259,6 +262,11 @@
     const name = encoder.encodeInto(e.key || "", buf.subarray(code)).written;
     handled(e, app.jamb_key(down, code, name, mods(e), e.repeat ? 1 : 0, e.isComposing || e.keyCode === 229 ? 1 : 0));
   };
+  // own returns a listener of an element that takes text input, which hears
+  // its events only while it is the one in use (see use).
+  const own = (fn) => (e) => {
+    if (e.currentTarget === area) fn(e);
+  };
   const beforeInput = (e) => handled(e, app.jamb_before_input(write(e.inputType || "").written));
   // edited delivers the textarea's text and selection after an edit: an input
   // event, or the end of a composition. The textarea holds the text field's
@@ -272,8 +280,12 @@
   };
   const input = () => edited(0);
   // composition delivers a step of an input method's composition, as the app
-  // numbers them: its start, an update and its end.
+  // numbers them: its start, an update and its end. An element that shows the
+  // browser's marks hides while an input method composes in it: the browser
+  // draws the composition's own highlight, which no style takes away, and the
+  // app draws the composition in the field.
   const composition = (kind) => (e) => {
+    if (marking.has(area) && kind !== 1) area.style.opacity = kind === 0 ? "0" : "1";
     if (app.jamb_composition(kind, write(e.data || "").written)) clear();
     app.go_scheduler();
     if (kind === 2) edited(1);
@@ -297,7 +309,7 @@
   globalThis.jambHost = {
     // The version of the calls between the script and the app, which the app
     // checks (hostVersion).
-    version: 3,
+    version: 4,
     // attach gives the script the app's instance. A build that does not export
     // what the script calls, such as one made with Go, listens for itself.
     attach(instance) {
@@ -334,33 +346,56 @@
       // to the canvas, away from the textarea, which hides a phone's keyboard.
       on(c, "mousedown", prevent);
     },
-    // text delivers the key events of the app's hidden textarea, and the text
-    // typed in it.
-    text(element) {
-      area = element;
-      editable = element.isContentEditable || element.getAttribute("contenteditable") !== null;
-      if (editable) on(element, "focus", focused);
-      on(element, "keydown", key(1));
-      on(element, "keyup", key(0));
-      on(element, "beforeinput", beforeInput);
-      on(element, "input", input);
-      on(element, "compositionstart", composition(0));
-      on(element, "compositionupdate", composition(1));
-      on(element, "compositionend", composition(2));
-      on(document, "selectionchange", selected);
-      // Over a text field, on iOS, the textarea takes the touches and clicks
-      // there, which are the canvas's (see place).
-      on(element, "pointerdown", pointer(0));
+    // text delivers the key events of an element of the app's that takes text
+    // input, a textarea, an input or the editable element, and the text typed
+    // in it, while it is the one in use: the first one given, until the app
+    // uses another (see use). With menu 1, a right click on the element opens
+    // the browser's own context menu, with the spelling suggestions for a
+    // misspelled word under the pointer, which Chromium selects, and the app
+    // does not hear it: the element shows the browser's marks.
+    text(element, menu) {
+      if (menu) marking.add(element);
+      if (!area) this.use(element);
+      if (element.isContentEditable || element.getAttribute("contenteditable") !== null) on(element, "focus", own(focused));
+      on(element, "keydown", own(key(1)));
+      on(element, "keyup", own(key(0)));
+      on(element, "beforeinput", own(beforeInput));
+      on(element, "input", own(input));
+      on(element, "compositionstart", own(composition(0)));
+      on(element, "compositionupdate", own(composition(1)));
+      on(element, "compositionend", own(composition(2)));
+      if (!selecting) on(document, "selectionchange", selected);
+      selecting = true;
+      // Over a text field the element takes the touches and clicks there,
+      // which are the canvas's (see place).
+      // A right click on it, while it is the one in use, is the browser's.
+      const browsers = (e) => menu && e.button === 2 && e.currentTarget === area;
+      const down = pointer(0);
+      on(element, "pointerdown", (e) => {
+        if (!(browsers(e) && e.pointerType === "mouse")) down(e);
+      });
       on(element, "wheel", wheel, { passive: false });
       on(element, "mousedown", prevent);
-      on(element, "contextmenu", prevent);
+      on(element, "contextmenu", (e) => {
+        if (!browsers(e)) e.preventDefault();
+      });
+    },
+    // use makes element, which text was given, the one that takes text input:
+    // the app's text goes to it, and its events reach the app.
+    use(element) {
+      // An element left while an input method composed in it shows again.
+      if (area && marking.has(area)) area.style.opacity = "1";
+      area = element;
+      editable = element.isContentEditable || element.getAttribute("contenteditable") !== null;
+      pending = null;
     },
     // place moves the textarea, or the editable element, to a rectangle of
     // the canvas, in CSS pixels. With font 0 the rectangle is the caret, where
     // an input method puts its window. Otherwise it is where a text field
-    // shows its text, on iOS, whose keyboard's trackpad moves the caret by
-    // where the text is: the editable element lays its text out as the field
-    // does (see layout), with text of the size font, lines line apart,
+    // shows its text, and the element takes the touches and clicks there: an
+    // input lies over the field, and the editable element lays its text out
+    // as the field does, as iOS's keyboard trackpad moves the caret by where
+    // the text is (see layout), with text of the size font, lines line apart,
     // wrapped at the width wrap (0 for none), the field's text scrolled by
     // scrollX and scrollY and the element's first line top below the top of
     // the field's text, and it takes the touches there. The element's own

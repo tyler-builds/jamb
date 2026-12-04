@@ -137,6 +137,10 @@ func (h *runtimeHost) TextEdit(start, end int, s string) { h.rt().hostTextEdit(s
 // hostTextSelect).
 func (h *runtimeHost) TextSelect(anchor, caret int) { h.rt().hostTextSelect(anchor, caret) }
 
+// TextFill replaces all of the focused field's text with s, a browser's fill
+// (see hostTextFill).
+func (h *runtimeHost) TextFill(s string) { h.rt().hostTextFill(s) }
+
 // WindowAreaAt returns the custom title bar area at a point, in logical pixels.
 func (h *runtimeHost) WindowAreaAt(x, y float32) WindowArea { return h.rt().hostWindowAreaAt(x, y) }
 

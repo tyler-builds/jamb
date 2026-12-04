@@ -138,7 +138,9 @@ ui.NumberInput(hour, 0, 23, 1).Label("Quiet hours from").SpinButtons(ui.SpinStac
   box, after it. In a `Field` it is named by the field's label, shows the field's
   error with invalid boxes, and Enter submits the form; `Validate(ui.Required[string](),
   ui.MinLength(6))` asks for a complete code. Its look is `ui.OTPInputStyle`, set
-  with `Theme.OTPInput` or `.Styles(...)`.
+  with `Theme.OTPInput` or `.Styles(...)`. On the web a phone's keyboard shows digits
+  for it, and offers a code that arrives by text message, which fills the boxes when
+  chosen (see `Autofill` below); a `Masked` input is offered none.
 
 ```go
 ui.OTPInput("Verification code", code, 6).Groups(3, 3).
@@ -181,15 +183,52 @@ ui.TextInput(query).Icon(icons.Search).Clearable().Label("Search") // an X while
   words the keyboard corrects and suggests and whose sentences start with a capital;
   `ui.PurposeVerbatim` is typed as it is, as a name, a path, a command or code;
   `PurposeEmail`, `PurposeURL`, `PurposeNumber`, `PurposeDecimal` and `PurposeTel`
-  are typed as they are with the keys for them; and `PurposeSearch` is prose with a
-  search key. A `Masked` field is a password whatever its purpose, a field with a
-  `Format` is verbatim unless given another, a `NumberInput` is a number, and the date
-  and time pickers are verbatim.
+  are typed as they are with the keys for them; `PurposeSearch` is prose with a
+  search key; and `PurposeName` is a name, of a person, a place or a street, whose
+  words start with a capital and which nothing corrects. A `Masked` field is a
+  password whatever its purpose, a field with a `Format` is verbatim unless given
+  another, a `NumberInput` is a number, the date and time pickers are verbatim, and an
+  `OTPInput` is digits. A `TextInput` of `PurposeEmail` or `PurposeTel` is filled
+  with the user's email address or phone number on the web (see `Autofill` below).
 
 ```go
 ui.TextArea(message).Label("Message")                                // corrected, capitalized
 ui.TextInput(branch).Purpose(ui.PurposeVerbatim).Label("Branch")     // typed as it is
-ui.TextInput(email).Purpose(ui.PurposeEmail).Label("Email")          // the keyboard's @ and .
+ui.TextInput(email).Purpose(ui.PurposeEmail).Label("Email")          // the keyboard's @ and ., filled
+```
+
+- `Autofill(a)` says what a browser, a password manager or a phone's keyboard may fill
+  a `TextInput` with, on the web (see [web.md](web.md)): a token of the HTML
+  `autocomplete` attribute. The constants are the common ones: `ui.AutofillUsername`,
+  `AutofillCurrentPassword` and `AutofillNewPassword` for signing in and signing up;
+  `AutofillName`, `AutofillGivenName`, `AutofillFamilyName`, `AutofillEmail`,
+  `AutofillTel` and `AutofillOrganization`; `AutofillAddressLine1`,
+  `AutofillAddressLine2`, `AutofillCity`, `AutofillRegion`, `AutofillPostalCode` and
+  `AutofillCountry` for a postal address; `AutofillOneTimeCode` for a code sent by text
+  message or email; and `AutofillOff`. Any other token is passed on as it is, as
+  `ui.Autofill("cc-number")`. Text the browser fills in replaces the field's text, as
+  one edit, which Undo takes back. A field with `Autofill` and no `Purpose` takes the
+  purpose of what it holds: `PurposeName` for a name, an organization or an address's
+  parts, `PurposeEmail`, `PurposeTel`, `PurposeNumber` for a one-time code, and
+  `PurposeVerbatim` for the rest; `AutofillOff` leaves the purpose as it is without
+  `Autofill`. A `Masked` field is `AutofillCurrentPassword` unless
+  it is given another, such as `AutofillNewPassword` on a sign-up form, or
+  `AutofillOff` for a secret that is not the user's password. A `TextInput` of
+  `PurposeEmail` is `AutofillEmail`, and one of `PurposeTel` `AutofillTel`, unless it
+  is given another; `AutofillOff` keeps the user's own details out of a field for
+  someone else's, and keeps its keyboard. No other purpose fills anything by itself.
+  A phone number filled into a field with a template keeps the digits that fit the
+  template's end, so `+1 555-123-4567` fills `(999) 999-9999` as `(555) 123-4567`.
+  An `OTPInput` is `AutofillOneTimeCode`, unless it is `Masked`. Desktop windows
+  ignore it, and a `TextArea` has none.
+
+```go
+ui.TextInput(user).Autofill(ui.AutofillUsername).Label("Email or user name")
+ui.TextInput(pw).Masked().Label("Password") // AutofillCurrentPassword
+ui.TextInput(pw).Masked().Autofill(ui.AutofillNewPassword).Label("New password")
+ui.TextInput(name).Autofill(ui.AutofillName).Label("Full name") // capitalized words
+ui.TextInput(zip).Autofill(ui.AutofillPostalCode).Label("ZIP code")
+ui.TextInput(invitee).Purpose(ui.PurposeEmail).Autofill(ui.AutofillOff).Label("Invite by email")
 ```
 
 - `Mono()` shows the text of a `TextInput` or `TextArea` in the monospace font, as

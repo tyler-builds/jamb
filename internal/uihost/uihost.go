@@ -56,7 +56,8 @@ type TextContext struct {
 	Text          string
 	Anchor, Caret int
 	HasText       bool
-	Purpose       uint8 // a platform.TextPurpose
+	Purpose       uint8  // a platform.TextPurpose
+	Autofill      string // an HTML autocomplete token, or empty (see platform.TextContext)
 	Multiline     bool
 	Enter         uint8 // a platform.EnterKey
 	// Box is where the field shows its text, and TextX, TextY where its text

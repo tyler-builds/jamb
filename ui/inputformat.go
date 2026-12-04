@@ -461,6 +461,44 @@ func (f *InputFormat) editTemplate(raw string, a, b int, ins string, paste bool)
 	return string(cur), caret, true
 }
 
+// fillText returns what of s, a browser's fill, a field with the format takes as
+// a paste: all of s when it fits, and when it holds more characters than the
+// template's slots take, its end, as a phone number filled with its country code
+// ("+1 555-123-4567") has more digits than a template of the national number. A
+// number's format takes s as it is.
+func (f *InputFormat) fillText(s string) string {
+	if f.number {
+		return s
+	}
+	if _, ok := f.templateFromDisplay(s); ok {
+		return s
+	}
+	for i := range s {
+		if !f.overflows(s[i:]) {
+			return s[i:]
+		}
+	}
+	return s
+}
+
+// overflows reports whether a paste of s into the empty template leaves out a
+// character that its last slot would take.
+func (f *InputFormat) overflows(s string) bool {
+	n := 0
+	for _, r := range s {
+		if n == len(f.slots) {
+			if _, ok := takes(f.tokens[f.slots[n-1]].class, r); ok {
+				return true
+			}
+			continue
+		}
+		if _, ok := takes(f.tokens[f.slots[n]].class, r); ok {
+			n++
+		}
+	}
+	return false
+}
+
 // ---- numbers ----
 
 // numberFits reports whether the raw value is a number in the canonical form that

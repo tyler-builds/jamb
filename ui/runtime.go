@@ -701,12 +701,16 @@ func (rt *Runtime) wakeAt(t time.Time) {
 // hostTextInputRect returns the caret of the focused text editor in logical
 // pixels, so the platform can place input-method windows next to it. A focused
 // element that takes the composition itself gives its own caret (see
-// IME.Caret).
+// IME.Caret), and one that takes typed text and says what it holds, as a
+// one-time code input does (see typedText), its box: a web page shows a phone's
+// keyboard only while there is text input.
 func (rt *Runtime) hostTextInputRect() (scene.Rect, bool) {
 	r, ok := rt.textInput, rt.hasTextInput
 	if n := rt.hookFocused(); n != nil && n.div.ime.Caret != nil {
 		c := n.div.ime.Caret()
 		r, ok = scene.Rect{X: n.abs.X + c.X, Y: n.abs.Y + c.Y, W: c.W, H: c.H}, true
+	} else if n := rt.byID[rt.focusID]; !ok && n != nil && n.div != nil && n.div.watch != nil && n.div.watch.typed != nil {
+		r, ok = n.abs, true
 	}
 	z := rt.zoom
 	return scene.Rect{X: r.X * z, Y: r.Y * z, W: r.W * z, H: r.H * z}, ok
@@ -795,6 +799,13 @@ func (rt *Runtime) enqueueDirty(inst *componentInstance) {
 func (rt *Runtime) SetViewport(w, h, scale float32) {
 	if w == rt.devW && h == rt.devH && scale == rt.devScale {
 		return
+	}
+	if h < rt.devH {
+		// The window got shorter, as a page does when a phone's keyboard comes up
+		// over it: the focused field's caret is scrolled back into view.
+		if _, es, _ := rt.editorOf(rt.focusID); es != nil {
+			es.reveal = true
+		}
 	}
 	rt.devW, rt.devH, rt.devScale = w, h, scale
 	rt.applyZoom()

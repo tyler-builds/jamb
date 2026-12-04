@@ -145,7 +145,10 @@ The milestone status, and the known limitations and next steps.
     `JAMB_TEXT_AA=gray` forces grayscale. Fitted at the default gamma 1.8
     and contrast 0.5; other tuner settings scale the correction rather
     than being fitted.
-  - **Spell checking.** Missing. Rich text is display-only; text areas stay single-style.
+  - **Spell checking.** Missing in the desktop windows. On the web, Chromium and Safari on a
+    computer mark misspelled words in prose fields and list suggestions in their context menu,
+    and phones correct and suggest words from the keyboard without marking them (see
+    [web.md](web.md)). Rich text is display-only; text areas stay single-style.
   - **Shaping cost.** About 0.4 ms per 1,000 characters (measured 2026-10-06). It's cached per
     paragraph, so typing in a long note re-shapes only the edited paragraph
     (about 0.1 ms per keystroke at 11,000 characters, also 2026-10-06).

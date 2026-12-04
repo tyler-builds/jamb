@@ -165,8 +165,10 @@ type editorElement struct {
 	accept func(string) bool
 	// marks styles the text as it is edited (see TextAreaElement.Marks).
 	marks func(string) []TextMark
-	// purpose is what the field holds, for input methods (see TextPurpose).
-	purpose TextPurpose
+	// purpose is what the field holds, for input methods (see TextPurpose), and
+	// autofill what a browser may fill it with (see TextInputElement.Autofill).
+	purpose  TextPurpose
+	autofill Autofill
 }
 
 // hidden reports whether the editor draws its text as bullets (see present).
@@ -833,8 +835,7 @@ func (rt *Runtime) paintEditor(n *node, x, y, w float32, fg Color, opacity float
 		rt.textBoxID = n.id
 	}
 	if focused {
-		caretW := rt.caretWidth
-		caret := scene.Rect{X: tx + caretX - caretW/2, Y: cy + caretTop, W: caretW, H: l.LineHeight}
+		caret := rt.caretRect(tx+caretX, cy+caretTop, l.LineHeight, cx, cw)
 		rt.textInput = caret
 		if composing {
 			rt.textInput = rt.paintComposition(l, es, at, tx, cy, fg.Alpha(opacity), caret)
@@ -851,12 +852,24 @@ func (rt *Runtime) paintEditor(n *node, x, y, w float32, fg Color, opacity float
 		// The field's context menu has the focus, which comes back to the field:
 		// text input stays at the caret meanwhile, so that a phone keeps its
 		// keyboard up while the menu is open.
-		rt.textInput = scene.Rect{X: tx + caretX - rt.caretWidth/2, Y: cy + caretTop, W: rt.caretWidth, H: l.LineHeight}
+		rt.textInput = rt.caretRect(tx+caretX, cy+caretTop, l.LineHeight, cx, cw)
 		rt.hasTextInput = true
 	}
 	if clip {
 		rt.scene.PopClip()
 	}
+}
+
+// caretRect returns the caret at x, from top, h high: the caret's width,
+// centered on x, but within the box of the text from left, w wide. At the start
+// of a line, or after a line as wide as the box, half of a caret centered on x
+// would lie outside the box, where the clip of a text area, or of a field's
+// ancestor, cuts it: to no pixel at all where the box's edge falls at some
+// fractions of a pixel.
+func (rt *Runtime) caretRect(x, top, h, left, w float32) scene.Rect {
+	cw := rt.caretWidth
+	x = max(min(x-cw/2, left+w-cw), left)
+	return scene.Rect{X: x, Y: top, W: cw, H: h}
 }
 
 // caretVisible implements blinking: on, then off, each for the system's blink

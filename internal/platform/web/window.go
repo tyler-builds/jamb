@@ -340,6 +340,10 @@ func (w *window) SetCursor(c input.Cursor) {
 	}
 	w.cursor = name
 	w.canvasStyle().Set("cursor", name)
+	if w.text.overlay {
+		// The editable element over a field takes the pointer there.
+		w.text.main.Get("style").Set("cursor", name)
+	}
 }
 
 // canvasStyle returns the canvas's style.
