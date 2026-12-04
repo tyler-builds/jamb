@@ -595,6 +595,7 @@ type fieldOptions struct {
 	format      *InputFormat            // see TextInputElement.Format
 	purpose     TextPurpose             // see TextInputElement.Purpose
 	purposeSet  bool                    // Purpose was called
+	autofill    Autofill                // see TextInputElement.Autofill
 	accept      func(string) bool       // see TextInputElement.Accept
 	marks       func(string) []TextMark // see TextAreaElement.Marks
 	tooltip     string                  // shown over the frame; the field's description when it has none
@@ -1154,9 +1155,13 @@ func (f *fieldOptions) expand(ctx *Context, st *FieldStyle, multiline bool, minR
 		placeholderColor: st.Placeholder.TextColor, part: f.widget + ".Text",
 		readOnly: f.readOnly, disabled: f.disabled, onPasteImage: f.onPasteImg,
 		password: f.masked, revealed: revealed, clearable: f.clearable, format: f.format, accept: f.accept,
-		marks: f.marks, purpose: f.purpose,
+		marks: f.marks, purpose: f.purpose, autofill: f.autofill,
 	}
-	if f.format != nil && !f.purposeSet {
+	switch {
+	case f.purposeSet:
+	case f.autofill != "":
+		ed.purpose = f.autofill.purpose()
+	case f.format != nil:
 		ed.purpose = PurposeVerbatim
 	}
 	if multiline && minRows > 0 {

@@ -165,8 +165,10 @@ type editorElement struct {
 	accept func(string) bool
 	// marks styles the text as it is edited (see TextAreaElement.Marks).
 	marks func(string) []TextMark
-	// purpose is what the field holds, for input methods (see TextPurpose).
-	purpose TextPurpose
+	// purpose is what the field holds, for input methods (see TextPurpose), and
+	// autofill what a browser may fill it with (see TextInputElement.Autofill).
+	purpose  TextPurpose
+	autofill Autofill
 }
 
 // hidden reports whether the editor draws its text as bullets (see present).

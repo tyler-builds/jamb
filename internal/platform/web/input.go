@@ -834,12 +834,23 @@ func (w *window) key(e keyEvent) bool {
 	if down {
 		w.text.lastKey, w.text.lastKeyAt = k, time.Now()
 	}
+	fn := deliver
 	if down && (k == input.KeyEnter || k == input.KeySpace) {
 		// The keys that choose a menu's item or press a button, as a click does.
-		Post(func() { inGesture(deliver) })
-		return prevent
+		fn = func() { inGesture(deliver) }
 	}
-	Post(deliver)
+	if down && field && prevent {
+		// A key that the app handles in a text field, as Backspace, End or
+		// Ctrl+A, changes its text or its caret, which the textarea follows in
+		// the app's next frame: the frame is drawn at once, so that the next
+		// key the browser types goes where the field's caret now is.
+		handled := fn
+		fn = func() {
+			handled()
+			w.drawNow()
+		}
+	}
+	Post(fn)
 	return prevent
 }
 

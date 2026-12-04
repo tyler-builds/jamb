@@ -1,9 +1,11 @@
 #!/bin/sh
 # browser.sh builds the demo as a page and checks it in Chromium with
 # browser.cjs: it draws with WebGL 2, its frame matches the CPU renderer's, the
-# host script delivers its input, and its text fields take typing. It builds
-# the page of fields (internal/webcheck/fields) too, where, on an iPhone, the
-# editable element over a text field must lay its text out as the field does.
+# host script delivers its input, and its text fields take typing, on a
+# computer and on Android. It builds the page of fields
+# (internal/webcheck/fields) too, where, on an iPhone, the editable element over
+# a text field must lay its text out as the field does, and fields that a
+# browser fills must take text in inputs with their autocomplete tokens.
 # CI runs it in the Web build job.
 #
 # It needs what build.sh needs, and Node with npm. It installs Playwright, at the

@@ -20,6 +20,7 @@ func TestTextContextNumbering(t *testing.T) {
 		{2, platform.PurposePassword}, {ui.PurposeEmail, platform.PurposeEmail}, {ui.PurposeURL, platform.PurposeURL},
 		{ui.PurposeNumber, platform.PurposeNumber}, {ui.PurposeDecimal, platform.PurposeDecimal},
 		{ui.PurposeTel, platform.PurposeTel}, {ui.PurposeSearch, platform.PurposeSearch},
+		{ui.PurposeName, platform.PurposeName},
 	} {
 		if got := textContext(uihost.TextContext{Purpose: uint8(c.ui)}, 1).Purpose; got != c.p {
 			t.Errorf("ui's purpose %d is the platform's %d, want %d", c.ui, got, c.p)
@@ -32,8 +33,10 @@ func TestTextContextNumbering(t *testing.T) {
 			t.Errorf("the platform numbers Enter key %d as %d", i, k)
 		}
 	}
-	c := textContext(uihost.TextContext{Focused: true, Text: "abc", Anchor: 1, Caret: 2, HasText: true, Multiline: true, Enter: 3}, 1)
-	if !c.Focused || c.Text != "abc" || c.Anchor != 1 || c.Caret != 2 || !c.HasText || !c.Multiline || c.Enter != platform.EnterSend {
+	c := textContext(uihost.TextContext{Focused: true, Text: "abc", Anchor: 1, Caret: 2, HasText: true, Multiline: true, Enter: 3,
+		Autofill: "email"}, 1)
+	if !c.Focused || c.Text != "abc" || c.Anchor != 1 || c.Caret != 2 || !c.HasText || !c.Multiline || c.Enter != platform.EnterSend ||
+		c.Autofill != "email" {
 		t.Errorf("textContext gave %+v", c)
 	}
 }

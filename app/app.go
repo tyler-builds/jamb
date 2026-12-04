@@ -948,8 +948,8 @@ func isInput(k platform.EventKind) bool {
 func textContext(c uihost.TextContext, s float32) platform.TextContext {
 	b := c.Box
 	pc := platform.TextContext{Focused: c.Focused, Text: c.Text, Anchor: c.Anchor, Caret: c.Caret, HasText: c.HasText,
-		Purpose: platform.TextPurpose(c.Purpose), Multiline: c.Multiline, Enter: platform.EnterKey(c.Enter),
-		Box:   platform.Rect{X: int(b[0] * s), Y: int(b[1] * s), W: int(b[2] * s), H: int(b[3] * s)},
+		Purpose: platform.TextPurpose(c.Purpose), Autofill: c.Autofill, Multiline: c.Multiline,
+		Enter: platform.EnterKey(c.Enter), Box: platform.Rect{X: int(b[0] * s), Y: int(b[1] * s), W: int(b[2] * s), H: int(b[3] * s)},
 		TextX: c.TextX * s, TextY: c.TextY * s, FontSize: c.FontSize * s, LineHeight: c.LineHeight * s,
 		WrapWidth: c.WrapWidth * s}
 	pc.Runs, pc.Faces = platformRuns(c.Runs, c.Faces, s)

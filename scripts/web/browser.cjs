@@ -4,12 +4,21 @@
 //     which the page asks for with jambEnv (see web.Getenv), within a small
 //     tolerance for rounding;
 //   - the page's host script delivers the app's frames and input;
-//   - a click in a text field gives the hidden textarea the focus, typing
-//     there reaches the field, and the field's caret blinks;
-//   - the textarea holds the field's text and caret, so a phone's keyboard can
-//     correct and complete words: the edits it makes there, as iOS Safari
-//     sends them, and an input method's composition, reach the field, and the
-//     app's own edits and caret come back to the textarea;
+//   - on a computer, a click in a text field gives the editable element over
+//     it the focus, typing there reaches the field, and the field's caret
+//     blinks; the element shows the browser's marks of misspelled words and
+//     nothing else, a right click on it opens the browser's own context menu,
+//     whose replacement of a word reaches the field, and whose Copy copies the
+//     field's selection (see editable);
+//   - on Android (its user agent, with touch), the textarea holds the field's
+//     text and caret, so a phone's keyboard can correct and complete words:
+//     the edits it makes there, as iOS Safari sends them, and an input
+//     method's composition, reach the field, and the app's own edits and
+//     caret come back to the textarea;
+//   - fields that a browser fills take text in an input with their
+//     autocomplete token: a user name, which the browser's fill reaches as an
+//     edit that Undo takes back, a password, whose input stays empty, and a
+//     one-time code (see autofill);
 //   - on an iPhone (its user agent), an editable element lies over the focused
 //     field and lays its text out as the field does: in the page of fields
 //     (internal/webcheck/fields), each case of overlayCases is typed into a
@@ -51,10 +60,11 @@ function serve(root = dir) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-// load opens the page, with the CPU renderer when cpu is set, and returns it
-// once the app has drawn and the page is still.
-async function load(browser, url, cpu) {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+// load opens the page, with the CPU renderer when cpu is set, in a browser of
+// the options opts, and returns it once the app has drawn and the page is
+// still.
+async function load(browser, url, cpu, opts = {}) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, ...opts });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -319,11 +329,180 @@ async function overlay(browser, url) {
     ok = false;
   }
   if (!(await blinksAgain(page, { x: 16, y: 136, width: 340, height: 100 }, "the editable element's field"))) ok = false;
+  // A field that a browser fills takes text in an input, there too.
+  await page.touchscreen.tap(250, 16 + 4 * 120 + 12);
+  await page.waitForTimeout(300);
+  const user = await page.evaluate(() => [document.activeElement.tagName, document.activeElement.getAttribute("autocomplete")]);
+  console.log("on an iPhone, the user name's element:", user.join(" "));
+  if (user[0] !== "INPUT" || user[1] !== "username") {
+    console.log("FAIL: on an iPhone a field that a browser fills does not take text in an input");
+    ok = false;
+  }
   if (errors.length) {
     console.log("FAIL: the page of fields reported errors:\n" + errors.join("\n"));
     ok = false;
   }
   await ctx.close();
+  return ok;
+}
+
+// text returns the text of the focused element that takes text input.
+const focusedText = () => {
+  const a = document.activeElement;
+  if (a.value !== undefined) return a.value;
+  const r = document.createRange();
+  r.selectNodeContents(a);
+  return r.toString();
+};
+
+// editable checks the editable element that lies over the focused field on a
+// computer, after "jamb" was typed in it, at x, y, and reports whether it
+// passed: it checks words for spelling, shows the browser's marks of them and
+// not its text, caret or selection; a right click on it opens the browser's
+// menu and not the app's; a replacement the menu makes reaches the field; and
+// the menu's Copy copies the field's selection.
+async function editable(page, x, y) {
+  let ok = true;
+  const fail = (what) => {
+    console.log("FAIL: " + what);
+    ok = false;
+  };
+  const st = await page.evaluate(() => {
+    const a = document.activeElement, cs = getComputedStyle(a), sel = getComputedStyle(a, "::selection");
+    const alpha = (c) => {
+      const m = /rgba?\(([^)]*)\)/.exec(c);
+      const p = m ? m[1].split(",").map(Number) : [];
+      return p.length === 4 ? p[3] : 1;
+    };
+    return { editable: a.getAttribute("contenteditable"), spellcheck: a.getAttribute("spellcheck"),
+      autocomplete: a.getAttribute("autocomplete"), opacity: cs.opacity, color: alpha(cs.color),
+      caret: alpha(cs.caretColor), selection: alpha(sel.backgroundColor), selectionText: alpha(sel.color) };
+  });
+  console.log("editable element:", JSON.stringify(st));
+  if (st.editable !== "plaintext-only") fail("on a computer the focused text field's element is not the editable element");
+  if (st.spellcheck !== "true" || st.autocomplete !== "off") fail("the editable element of a prose field does not check spelling");
+  if (st.opacity !== "1" || st.color > 0.01 || st.caret !== 0 || st.selection !== 0 || st.selectionText !== 0) {
+    fail("the editable element does not show the browser's marks alone");
+  }
+  // A right click opens the browser's menu: the element's contextmenu event
+  // is not prevented, and the app opens no menu of its own below the field.
+  await page.evaluate(() => {
+    globalThis.jambMenu = null;
+    document.addEventListener("contextmenu", (e) => { globalThis.jambMenu = e.defaultPrevented; }, { once: true });
+  });
+  const below = { x: x - 40, y: y + 24, width: 220, height: 160 };
+  const before = await page.screenshot({ clip: below });
+  await page.mouse.click(x, y, { button: "right" });
+  await page.waitForTimeout(400);
+  const menu = await page.evaluate(() => [globalThis.jambMenu, document.activeElement.getAttribute("contenteditable")]);
+  const after = await page.screenshot({ clip: below });
+  console.log("right click on the field: menu prevented", menu[0], ", the app's menu drawn", !before.equals(after));
+  if (menu[0] !== false || menu[1] !== "plaintext-only") fail("a right click on the field does not open the browser's menu");
+  if (!before.equals(after)) fail("a right click on the field opens the app's menu too");
+  // The menu's replacement of a misspelled word, as Chromium makes it: the word
+  // selected, and replaced.
+  await page.evaluate(() => {
+    const a = document.activeElement, w = document.createTreeWalker(a, NodeFilter.SHOW_TEXT);
+    const n = w.nextNode();
+    getSelection().setBaseAndExtent(n, 0, n, 4);
+    document.execCommand("insertText", false, "jam");
+  });
+  await page.waitForTimeout(200);
+  const replaced = await page.evaluate(focusedText);
+  console.log("a word the browser's menu replaced:", JSON.stringify(replaced));
+  if (replaced !== "jam") fail("the browser's replacement of a word does not reach the field");
+  // The menu's Copy: the app copies the field's selection.
+  await page.keyboard.press("Control+A");
+  await page.waitForTimeout(100);
+  await page.evaluate(() => document.activeElement.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true })));
+  await page.waitForTimeout(200);
+  const copied = await page.evaluate(() => navigator.clipboard.readText().catch((e) => "error: " + e));
+  console.log("the browser's menu copied:", JSON.stringify(copied));
+  if (copied !== "jam") fail("the browser's menu's Copy does not copy the field's selection");
+  // The caret goes back where the blink is checked (see main).
+  await page.keyboard.press("End");
+  await page.keyboard.type(" the.");
+  return ok;
+}
+
+// autofill opens the page of fields on a computer, and checks the fields that a
+// browser fills (4 a user name, 5 a password, 6 a one-time code): each takes
+// text in an input in a form, with its autocomplete token, and what the
+// browser fills in reaches the field. It reports whether all passed.
+async function autofill(browser, url) {
+  const page = await load(browser, url, false, { viewport: { width: 600, height: 900 } });
+  let ok = true;
+  const fail = (what) => {
+    console.log("FAIL: " + what);
+    ok = false;
+  };
+  const state = () => page.evaluate(() => {
+    const a = document.activeElement;
+    return { tag: a.tagName, type: a.getAttribute("type"), autocomplete: a.getAttribute("autocomplete"),
+      autocapitalize: a.getAttribute("autocapitalize"), inputmode: a.getAttribute("inputmode"), form: Boolean(a.form),
+      value: a.value };
+  });
+  // fill sets the input's value as a browser's autofill does, with an input event.
+  const fill = (s) => page.evaluate((s) => {
+    const a = document.activeElement;
+    a.value = s;
+    a.setSelectionRange(s.length, s.length);
+    a.dispatchEvent(new Event("input", { bubbles: true }));
+  }, s);
+  const box = (f) => ({ x: 16, y: 16 + f * 120, width: 340, height: 48 });
+  const check = (what, st, want) => {
+    const pass = Object.entries(want).every(([k, v]) => st[k] === v);
+    console.log(`${pass ? "ok" : "FAIL"}: ${what}: ${JSON.stringify(st)}`);
+    ok = ok && pass;
+  };
+
+  await page.mouse.click(200, 16 + 4 * 120 + 12);
+  await page.waitForTimeout(300);
+  check("a user name's input", await state(), { tag: "INPUT", type: "text", autocomplete: "username", autocapitalize: "none", form: true });
+  let shot = await page.screenshot({ clip: box(4) });
+  await fill("jamb.user");
+  await page.waitForTimeout(200);
+  let st = await state();
+  if (st.value !== "jamb.user" || shot.equals(await page.screenshot({ clip: box(4) }))) {
+    fail(`the browser's fill of the user name does not reach the field (the input holds ${JSON.stringify(st.value)})`);
+  }
+  await page.keyboard.press("Control+Z");
+  await page.waitForTimeout(200);
+  st = await state();
+  console.log("after Undo, the user name's input holds", JSON.stringify(st.value));
+  if (st.value !== "") fail("Undo does not take back the browser's fill");
+
+  await page.mouse.click(200, 16 + 5 * 120 + 12);
+  await page.waitForTimeout(300);
+  check("a password's input", await state(), { tag: "INPUT", type: "password", autocomplete: "current-password", form: true, value: "" });
+  shot = await page.screenshot({ clip: box(5) });
+  await fill("hunter2");
+  await page.waitForTimeout(200);
+  st = await state();
+  if (st.value !== "" || shot.equals(await page.screenshot({ clip: box(5) }))) {
+    fail(`the browser's fill of the password does not reach the field, or stays in the input (${JSON.stringify(st.value)})`);
+  }
+  shot = await page.screenshot({ clip: box(5) });
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "more");
+    document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  });
+  await page.waitForTimeout(200);
+  if (shot.equals(await page.screenshot({ clip: box(5) }))) fail("a paste into the password does not reach the field");
+
+  await page.mouse.click(40, 16 + 6 * 120 + 22);
+  await page.waitForTimeout(300);
+  check("a one-time code's input", await state(),
+    { tag: "INPUT", type: "text", autocomplete: "one-time-code", inputmode: "numeric", form: true });
+  shot = await page.screenshot({ clip: box(6) });
+  await fill("123456");
+  await page.waitForTimeout(200);
+  st = await state();
+  if (st.value !== "" || shot.equals(await page.screenshot({ clip: box(6) }))) {
+    fail("the code a phone's keyboard fills in does not reach the one-time code input");
+  }
+  await page.close();
   return ok;
 }
 
@@ -362,7 +541,7 @@ async function main() {
   const browser = await chromium.launch({ args: ["--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
   let failed = false;
   try {
-    const gl = await load(browser, url, false);
+    const gl = await load(browser, url, false, { permissions: ["clipboard-read", "clipboard-write"] });
     const context = await gl.evaluate(() => {
       const c = document.querySelector("canvas");
       return c.getContext("webgl2") ? "webgl2" : c.getContext("2d") ? "2d" : "none";
@@ -390,34 +569,35 @@ async function main() {
       failed = true;
     }
 
-    // A click in the text field moves the page's focus to the textarea, and
-    // the text typed there reaches the field, which draws it.
-    const before = await gl.screenshot({ clip: { x: fieldX - 100, y: fieldY - 16, width: 240, height: 32 } });
-    await gl.mouse.click(fieldX, fieldY);
-    await gl.waitForTimeout(300);
-    const focused = await gl.evaluate(() => document.activeElement.tagName);
-    await gl.keyboard.type("jamb");
-    await gl.waitForTimeout(300);
-    const after = await gl.screenshot({ clip: { x: fieldX - 100, y: fieldY - 16, width: 240, height: 32 } });
-    console.log("focus after a click in the text field:", focused);
-    if (focused !== "TEXTAREA") {
-      console.log("FAIL: a click in a text field does not give the textarea the focus");
-      failed = true;
-    } else if (before.equals(after)) {
-      console.log("FAIL: the text typed does not show in the field");
-      failed = true;
-    }
-
-    // The textarea mirrors the field (see internal/platform/web/mirror.go).
-    // Each step edits the textarea, or the field through the app, and the
-    // textarea must then hold what the field holds: the app writes its text to
-    // the textarea when they differ, which is counted.
-    if (!(await mirrors(gl, cdp(gl)))) failed = true;
+    // typed clicks the text field of page, which moves the page's focus to
+    // the element that takes text input, types "jamb" there, and reports
+    // whether that is the element tag and the text reached the field, which
+    // draws it.
+    const typed = async (page, tag) => {
+      const before = await page.screenshot({ clip: { x: fieldX - 100, y: fieldY - 16, width: 240, height: 32 } });
+      await page.mouse.click(fieldX, fieldY);
+      await page.waitForTimeout(300);
+      const focused = await page.evaluate(() => document.activeElement.tagName);
+      await page.keyboard.type("jamb");
+      await page.waitForTimeout(300);
+      const after = await page.screenshot({ clip: { x: fieldX - 100, y: fieldY - 16, width: 240, height: 32 } });
+      console.log("focus after a click in the text field:", focused);
+      if (focused !== tag) {
+        console.log(`FAIL: a click in a text field does not give the ${tag} the focus`);
+        return false;
+      } else if (before.equals(after)) {
+        console.log("FAIL: the text typed does not show in the field");
+        return false;
+      }
+      return true;
+    };
+    // On a computer, the editable element lies over the field.
+    if (!(await typed(gl, "DIV")) || !(await editable(gl, fieldX, fieldY))) failed = true;
 
     // The focused field's caret blinks, on and then off for 530 ms each: the
     // field draws differently within a blink. The page's focus moving to the
-    // textarea once made the app take its window as inactive, which hides
-    // the caret.
+    // element that takes text input once made the app take its window as
+    // inactive, which hides the caret.
     const clip = { x: fieldX - 100, y: fieldY - 16, width: 240, height: 32 };
     const first = await gl.screenshot({ clip });
     let blinks = false;
@@ -434,11 +614,23 @@ async function main() {
     // The caret blinks again when the page is shown again (see blinksAgain).
     if (!(await blinksAgain(gl, clip, "the text field"))) failed = true;
 
+    // On Android the textarea mirrors the field (see
+    // internal/platform/web/mirror.go). Each step edits the textarea, or the
+    // field through the app, and the textarea must then hold what the field
+    // holds: the app writes its text to the textarea when they differ, which
+    // is counted.
+    const android = await load(browser, url, false, { hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) " +
+      "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" });
+    if (!(await typed(android, "TEXTAREA")) || !(await mirrors(android, cdp(android)))) failed = true;
+    await android.close();
+
     // On an iPhone the editable element lies over the field, laid out as the
     // field lays its text out (see overlay).
     const fieldsServer = await serve(fieldsDir);
     try {
       if (!(await overlay(browser, `http://127.0.0.1:${fieldsServer.address().port}/`))) failed = true;
+      // Fields that a browser fills (see autofill).
+      if (!(await autofill(browser, `http://127.0.0.1:${fieldsServer.address().port}/`))) failed = true;
     } finally {
       fieldsServer.close();
     }

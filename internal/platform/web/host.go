@@ -20,7 +20,7 @@ import "syscall/js"
 
 // hostVersion is the version of the calls between the window and the script:
 // the script's functions and the app's exports.
-const hostVersion = 3
+const hostVersion = 4
 
 // hostEntry is set while a function that the host script calls runs. Such a
 // call runs in no goroutine, so it cannot wait for one (see runNow).
@@ -53,14 +53,17 @@ func (w *window) hostListen() bool {
 	return true
 }
 
-// hostListenText has the host script deliver the textarea's key events and
-// the text typed in it, and place it (see placeTextArea), and reports whether
-// it does.
-func (w *window) hostListenText(area js.Value) bool {
+// hostListenText has the host script deliver the key events of area, a
+// textarea, an input or the editable element, and the text typed in it, and
+// place it (see placeTextArea), and reports whether it does. menu says whether
+// a right click on it opens the browser's own context menu (see
+// textState.shown). The script then takes text input in the first element it
+// is given, until the window has it use another (see useArea).
+func (w *window) hostListenText(area js.Value, menu bool) bool {
 	if !w.hosted {
 		return false
 	}
-	w.host.Call("text", area)
+	w.host.Call("text", area, flag(menu))
 	return true
 }
 

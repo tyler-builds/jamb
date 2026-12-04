@@ -23,11 +23,16 @@ import (
 // mirror.go), or is empty between events for a field that shows its text to no
 // input method. The canvas has the page's focus otherwise.
 //
-// On an iPhone or an iPad, in a page that has the host script, an editable
-// element takes the textarea's place, and lies over the focused field's text,
-// laid out as the field lays it out (see editable.go). Its text and its caret
-// are transparent, and it takes the touches on it, which go to the app as
-// those on the canvas do. iOS moves the caret by where the text is on screen:
+// On an iPhone or an iPad, and in Chromium and Safari on a computer, in a page
+// that has the host script, an editable element takes the textarea's place,
+// and lies over the focused field's text, laid out as the field lays it out
+// (see editable.go). Its text and its caret are transparent, and it takes the
+// touches and clicks on it, which go to the app as those on the canvas do. On
+// a computer it shows the browser's marks of misspelled words, under the
+// field's, and a right click on it opens the browser's context menu, with its
+// suggestions (see editablePage). A masked field, and a single-line field that
+// a browser fills, take text in an <input> over the field instead (see
+// lineOf). iOS moves the caret by where the text is on screen:
 // its keyboard's trackpad (a long press of the space bar) finds the position
 // at the finger's point in the focused element's text, hit-tested as the page
 // is, and a textarea that took no touches, a pixel wide at the caret, as
@@ -57,7 +62,11 @@ const recentKey = 100 * time.Millisecond
 
 // textState is the window's text input.
 type textState struct {
-	area      js.Value      // the hidden textarea, or the editable element (see editable.go)
+	area      js.Value      // the element that takes text input: main, or line while a field uses it
+	main      js.Value      // the hidden textarea, or the editable element (see editable.go)
+	line      js.Value      // the <input> of a field that a browser fills (see lineOf), once one had the focus
+	lineType  string        // the type of line, "text" or "password"
+	inLine    bool          // area is line
 	rect      platform.Rect // where text input is, in device pixels; zero for none
 	focused   bool          // the textarea has the page's focus
 	composing bool          // an input method composes in it
@@ -70,13 +79,17 @@ type textState struct {
 	compData string    // what the input method composes, as its last compositionupdate said
 
 	// overlay is set where the editable element takes the textarea's place
-	// and lies over the field's text (iOS, with the host script; see
-	// editable.go). field is the focused field's geometry, from its
+	// and lies over the field's text (see editable.go), and shown where it
+	// shows the browser's marks of misspelled words and the browser's own
+	// context menu (on a computer). field is the focused field's geometry, from its
 	// TextContext, placed where the element was last put, laidOut the runs it
 	// was last laid out from (see layoutArea), and browserSel when the browser
 	// last moved its selection itself (see areaSelect).
 	overlay    bool
+	shown      bool
 	field      fieldGeometry
+	box        platform.Rect // where the focused field shows its text, shown to the browser or not
+	boxFont    float32       // the size of its text
 	placed     placement
 	laidOut    string
 	browserSel time.Time
@@ -130,21 +143,76 @@ const areaFontSize = 16
 // to it.
 func (w *window) makeTextArea() {
 	doc := js.Global().Get("document")
-	w.text.overlay = w.hosted && iosPage()
 	var a js.Value
+	if w.hosted {
+		w.text.overlay, w.text.shown = editablePage()
+	}
 	if w.text.overlay {
 		a = doc.Call("createElement", "div")
 		a.Call("setAttribute", "contenteditable", "plaintext-only")
 		a.Call("setAttribute", "role", "textbox")
-	} else {
+		a.Call("setAttribute", "data-jamb-text", "")
+		doc.Get("body").Call("appendChild", a)
+		if !a.Get("isContentEditable").Truthy() {
+			// A browser that has no plain-text editable element types in the
+			// textarea.
+			a.Call("remove")
+			w.text.overlay, w.text.shown = false, false
+		}
+	}
+	if !w.text.overlay {
 		a = doc.Call("createElement", "textarea")
+		doc.Get("body").Call("appendChild", a)
 	}
-	for _, kv := range [][2]string{{"autocomplete", "off"}, {"aria-hidden", "true"}, {"tabindex", "-1"}} {
-		a.Call("setAttribute", kv[0], kv[1])
+	w.styleArea(a)
+	if w.text.shown {
+		// The browser marks misspelled words, and nothing else: the element's
+		// text, its caret and its selection, which the field draws itself, are
+		// transparent. Chromium draws no marks on text that is fully
+		// transparent, so the text has the least opacity there is, which
+		// changes no pixel by more than a level.
+		st := a.Get("style")
+		st.Set("opacity", "1")
+		st.Set("color", "rgba(128, 128, 128, 0.004)")
+		style := doc.Call("createElement", "style")
+		style.Set("textContent", "[data-jamb-text]::selection, [data-jamb-text] *::selection "+
+			"{ background: transparent; color: transparent }")
+		doc.Get("head").Call("appendChild", style)
+		w.removers = append(w.removers, func() { style.Call("remove") })
 	}
+	w.text.area, w.text.main = a, a
+	w.removers = append(w.removers, func() { a.Call("remove") })
 	w.text.attrs = attrsOf(platform.TextContext{Purpose: platform.PurposeVerbatim})
 	for i, name := range textAttrNames {
 		a.Call("setAttribute", name, w.text.attrs[i])
+	}
+	w.listenFocus()
+	w.listenArea(a, w.text.shown)
+}
+
+// makeLine makes the <input> of a field that a browser fills (see lineOf), in a
+// form of its own, as password managers look for one, which it never submits.
+func (w *window) makeLine() {
+	doc := js.Global().Get("document")
+	form := doc.Call("createElement", "form")
+	form.Get("style").Set("display", "contents")
+	w.on(form, "submit", func(e js.Value) { e.Call("preventDefault") })
+	a := doc.Call("createElement", "input")
+	a.Call("setAttribute", "type", "text")
+	w.styleArea(a)
+	form.Call("appendChild", a)
+	doc.Get("body").Call("appendChild", form)
+	w.removers = append(w.removers, func() { form.Call("remove") })
+	w.text.line, w.text.lineType = a, "text"
+	w.listenAreaFocus(a)
+	w.listenArea(a, false)
+}
+
+// styleArea gives a, the textarea, the input or the editable element, the
+// attributes and the style that hide it.
+func (w *window) styleArea(a js.Value) {
+	for _, kv := range [][2]string{{"autocomplete", "off"}, {"aria-hidden", "true"}, {"tabindex", "-1"}} {
+		a.Call("setAttribute", kv[0], kv[1])
 	}
 	st := a.Get("style")
 	for _, kv := range [][2]string{
@@ -171,14 +239,16 @@ func (w *window) makeTextArea() {
 	} {
 		st.Set(kv[0], kv[1])
 	}
-	doc.Get("body").Call("appendChild", a)
-	w.text.area = a
-	w.removers = append(w.removers, func() { a.Call("remove") })
+}
 
-	w.listenFocus()
+// listenArea listens to a, the textarea, the input or the editable element:
+// its focus, its keys, the text typed in it and its selection, the touches on
+// it, and the clipboard's events. menu says whether its context menu is the
+// browser's (see textState.shown).
+func (w *window) listenArea(a js.Value, menu bool) {
 	// The keys and the text that is typed: the host script delivers them when
 	// the page has it (see host.go).
-	if !w.hostListenText(a) {
+	if !w.hostListenText(a, menu) {
 		w.listenKeys(a)
 		w.on(a, "compositionstart", func(js.Value) { w.composition(compositionStart, "") })
 		w.on(a, "compositionupdate", func(e js.Value) { w.composition(compositionUpdate, e.Get("data").String()) })
@@ -211,16 +281,103 @@ func (w *window) makeTextArea() {
 	}
 	w.listenAreaTouches(a)
 	w.on(a, "paste", w.paste)
-	// Copy and cut are the app's, as key presses (see key); the textarea has
-	// nothing to copy.
-	w.on(a, "copy", func(e js.Value) { e.Call("preventDefault") })
-	w.on(a, "cut", func(e js.Value) { e.Call("preventDefault") })
+	// Copy and cut are the app's: as key presses (see key), and from the
+	// browser's own menu (see clipboardEvent).
+	w.on(a, "copy", func(e js.Value) { w.clipboardEvent(e, input.KeyC) })
+	w.on(a, "cut", func(e js.Value) { w.clipboardEvent(e, input.KeyX) })
 }
 
-// listenAreaTouches makes a touch, a click or the wheel on the textarea, which
-// lies over the field it mirrors on iOS, the app's, as on the canvas: the
-// browser places no caret of its own, selects nothing and shows no magnifier,
-// callout or menu for it.
+// clipboardEvent handles a copy or a cut that the browser's own context menu
+// made, with k, KeyC or KeyX: the element's own is prevented, which holds no
+// more than the text around the caret, and the app copies its selection, or
+// cuts it, as for the key with Ctrl, while the event lasts, when a page may
+// write the system's clipboard. The keys themselves are prevented, and make
+// no such event.
+func (w *window) clipboardEvent(e js.Value, k input.Key) {
+	e.Call("preventDefault")
+	runNow(func() {
+		w.emit(platform.Event{Kind: platform.EventKeyDown, Key: k, Mods: input.ModCtrl})
+		w.emit(platform.Event{Kind: platform.EventKeyUp, Key: k, Mods: input.ModCtrl})
+	})
+}
+
+// isTextElement reports whether v is one of the window's elements that take
+// text input.
+func (w *window) isTextElement(v js.Value) bool {
+	t := &w.text
+	return v.Equal(t.area) || v.Equal(t.main) || !t.line.IsUndefined() && v.Equal(t.line)
+}
+
+// useArea makes the element that takes the focused field's text the input of
+// the type kind ("text" or "password"; see lineOf), or the textarea (or the
+// editable element) for "", with the attributes at, and reports whether it
+// changed the element. The new element takes the page's focus when the old one
+// has it, and the old one is emptied: the new one is written in this frame.
+func (w *window) useArea(kind string, at textAttrs) bool {
+	t := &w.text
+	if kind != "" && t.line.IsUndefined() {
+		w.makeLine()
+	}
+	if kind != "" && kind != t.lineType {
+		// A phone's keyboard reads the type when the input takes the focus: it
+		// takes it again (see setTextAttrs), as the attributes differ too.
+		t.line.Call("setAttribute", "type", kind)
+		t.lineType = kind
+	}
+	if (kind != "") == t.inLine {
+		return false
+	}
+	next := t.main
+	if kind != "" {
+		next = t.line
+	}
+	w.clearArea()
+	t.mirror = mirror{}
+	t.area, t.inLine = next, kind != ""
+	if w.hosted {
+		w.host.Call("use", next)
+	}
+	t.placed, t.laidOut = placement{}, ""
+	for i, name := range textAttrNames {
+		next.Call("setAttribute", name, at[i])
+	}
+	t.attrs = at
+	if t.focused {
+		t.composing = false // the composition ends with the old element's focus
+		t.moving = true
+		next.Call("focus", map[string]any{"preventScroll": true})
+		t.moving = false
+	}
+	return true
+}
+
+// editablePage reports whether the page, with the host script, takes text
+// input in the editable element over the field (see editable.go), and whether
+// the element shows the browser's marks of misspelled words: on an iPhone or
+// an iPad, where it shows nothing, as WebKit there draws its own selection and
+// caret over an element that is not transparent, and in Chromium and Safari on
+// a computer, whose pointer is a mouse or a trackpad. A phone's keyboard on
+// Android composes in the textarea, which takes it best; and Firefox keeps the
+// textarea, as the element was not checked there.
+func editablePage() (overlay, shown bool) {
+	if iosPage() {
+		return true, false
+	}
+	g := js.Global()
+	if ua := g.Get("navigator").Get("userAgent"); ua.Type() == js.TypeString && strings.Contains(ua.String(), "Firefox/") {
+		return false, false
+	}
+	if mm := g.Get("matchMedia"); mm.Type() == js.TypeFunction && g.Call("matchMedia", "(pointer: fine)").Get("matches").Truthy() {
+		return true, true
+	}
+	return false, false
+}
+
+// listenAreaTouches makes a touch, a click or the wheel on the element, which
+// lies over the field it mirrors on iOS and on a computer, the app's, as on
+// the canvas: the browser places no caret of its own, selects nothing and
+// shows no magnifier, callout or menu for it, but for the context menu of a
+// right click on a computer (see hostListenText).
 func (w *window) listenAreaTouches(a js.Value) {
 	prevent := func(e js.Value) {
 		if e.Get("cancelable").Bool() {
@@ -266,9 +423,15 @@ func iosPage() bool {
 // focus then (see focusChanged). Were that a blur, the app would take the
 // window as inactive, and hide the text field's caret.
 func (w *window) listenFocus() {
-	c, a := w.canvas, w.text.area
+	c := w.canvas
 	w.on(c, "focus", func(e js.Value) { w.focusChanged(e, true) })
 	w.on(c, "blur", func(e js.Value) { w.focusChanged(e, false) })
+	w.listenAreaFocus(w.text.area)
+}
+
+// listenAreaFocus listens for the page's focus coming to and leaving a, an
+// element that takes text input.
+func (w *window) listenAreaFocus(a js.Value) {
 	w.on(a, "focus", func(e js.Value) { w.text.focused = true; w.focusChanged(e, true) })
 	w.on(a, "blur", func(e js.Value) { w.text.focused = false; w.focusChanged(e, false) })
 }
@@ -277,7 +440,7 @@ func (w *window) listenFocus() {
 // window, the canvas and the textarea together.
 func (w *window) focusChanged(e js.Value, focus bool) {
 	other := e.Get("relatedTarget")
-	if w.text.moving || other.Equal(w.canvas) || other.Equal(w.text.area) {
+	if w.text.moving || other.Equal(w.canvas) || w.isTextElement(other) {
 		return // the focus moves within the window
 	}
 	k := platform.EventBlur
@@ -375,6 +538,7 @@ func (w *window) syncText(s string, anchor, caret int) {
 	var events []platform.Event
 	if a, b, ins, same := diffText(m.text, f, caret); !same {
 		events = append(events, platform.Event{Kind: platform.EventTextEdit, Start: m.base + a, End: m.base + b, Text: ins})
+		m.total += len(ins) - (b - a)
 		m.text = f
 		m.anchor, m.caret = a+len(ins), a+len(ins)
 	}
@@ -412,8 +576,13 @@ func (w *window) areaSelect(start, end int, backward bool) {
 	}
 	m.anchor, m.caret = a, b
 	w.text.browserSel = time.Now()
-	base := m.base
-	Post(func() { w.emit(platform.Event{Kind: platform.EventTextSelect, Start: base + a, End: base + b}) })
+	from, to := m.base+a, m.base+b
+	if min(a, b) == 0 && max(a, b) == len(m.text) && len(m.text) > 0 && a != b && (m.base > 0 || m.end() < m.total) {
+		// The browser selected all the element holds, as its menu's Select All
+		// does: all of the field's text, of which it holds a part.
+		from, to = 0, m.total
+	}
+	Post(func() { w.emit(platform.Event{Kind: platform.EventTextSelect, Start: from, End: to}) })
 }
 
 // SetTextContext implements platform.TextContextWindow. The app calls it in
@@ -422,7 +591,11 @@ func (w *window) areaSelect(start, end int, backward bool) {
 // are not what it holds.
 func (w *window) SetTextContext(c platform.TextContext) {
 	if c.Focused {
-		w.setTextAttrs(attrsOf(c))
+		at := attrsOf(c)
+		if !w.useArea(lineOf(c), at) {
+			w.setTextAttrs(at)
+		}
+		w.text.box, w.text.boxFont = c.Box, c.FontSize
 	}
 	// The editable element lies over a field whose text it holds (see
 	// placeTextArea and editable.go).
@@ -446,7 +619,7 @@ func (w *window) SetTextContext(c platform.TextContext) {
 	}
 	anchor, caret := runeStart(c.Text, c.Anchor), runeStart(c.Text, c.Caret)
 	lo, hi := m.window(c.Text, anchor, caret)
-	if w.text.overlay && len(c.Runs) > 0 {
+	if w.overlaid() && len(c.Runs) > 0 {
 		// The element holds whole lines, which it wraps as the field does.
 		var line int
 		lo, line = lineStart(c.Runs, lo)
@@ -457,10 +630,10 @@ func (w *window) SetTextContext(c platform.TextContext) {
 	anchor, caret = min(max(anchor-lo, 0), len(text)), min(max(caret-lo, 0), len(text))
 	same := m.on && m.valid && m.text == text
 	if same && m.anchor == anchor && m.caret == caret {
-		m.base = lo
+		m.base, m.total = lo, len(c.Text)
 		return
 	}
-	*m = mirror{on: true, valid: true, base: lo, text: text, anchor: anchor, caret: caret}
+	*m = mirror{on: true, valid: true, base: lo, text: text, anchor: anchor, caret: caret, total: len(c.Text)}
 	if !same {
 		w.text.laidOut = "" // the text written is laid out anew
 	}
@@ -612,20 +785,31 @@ func (w *window) SetTextInputRect(r platform.Rect) {
 }
 
 // textPlacement returns where the textarea, or the editable element, goes:
-// over the focused field's text, on iOS, when the field says where that is,
-// and at the caret otherwise.
+// the editable element over the focused field's text, when the field says
+// where that is, the input of a field a browser fills over the field, and the
+// textarea at the caret.
 func (w *window) textPlacement() placement {
 	s := float64(w.scale)
-	if f := w.text.field; w.text.overlay && f.fontSize > 0 {
+	if f := w.text.field; w.overlaid() && f.fontSize > 0 {
 		b := f.box
 		return placement{x: float64(b.X) / s, y: float64(b.Y) / s, w: float64(b.W) / s, h: float64(b.H) / s,
 			font: float64(f.fontSize) / s, line: float64(f.lineHeight) / s,
 			scrollX: (float64(b.X) - float64(f.textX)) / s, scrollY: (float64(b.Y) - float64(f.textY)) / s,
 			wrap: float64(f.wrap) / s, top: float64(f.top) / s}
 	}
+	if b := w.text.box; w.text.inLine && b.W > 0 && b.H > 0 {
+		// The input lies over the field, where a click is the input's too, as
+		// a browser asks before it offers to fill it, and the app's.
+		return placement{x: float64(b.X) / s, y: float64(b.Y) / s, w: float64(b.W) / s, h: float64(b.H) / s,
+			font: max(float64(w.text.boxFont)/s, 1)}
+	}
 	r := w.text.rect
 	return placement{x: float64(r.X) / s, y: float64(r.Y) / s, w: max(float64(r.W)/s, 1), h: max(float64(r.H)/s, 1)}
 }
+
+// overlaid reports whether the element that takes text input is the editable
+// element, which lies over the field's text (see editable.go).
+func (w *window) overlaid() bool { return w.text.overlay && !w.text.inLine }
 
 // placeTextArea moves the textarea, or the editable element, to where
 // textPlacement puts it, when that changed: to the caret, which moves with
@@ -638,7 +822,8 @@ func (w *window) placeTextArea() {
 	if p == old {
 		return
 	}
-	if settled := w.text.browserSel.Add(browserSelSettle); p.font > 0 && p.sameBox(old) && time.Now().Before(settled) {
+	if settled := w.text.browserSel.Add(browserSelSettle); w.overlaid() && p.font > 0 && p.sameBox(old) &&
+		time.Now().Before(settled) {
 		w.WakeAt(settled) // a frame then places the element where the field's text is
 		return
 	}

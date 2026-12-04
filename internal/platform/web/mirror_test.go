@@ -96,15 +96,60 @@ func TestTextAttrs(t *testing.T) {
 		ctx  platform.TextContext
 		want textAttrs
 	}{
-		{platform.TextContext{Purpose: platform.PurposeText, Multiline: true}, textAttrs{"on", "sentences", "true", "text", "enter"}},
-		{platform.TextContext{Purpose: platform.PurposeSearch, Enter: platform.EnterSearch}, textAttrs{"on", "sentences", "true", "search", "search"}},
-		{platform.TextContext{Purpose: platform.PurposeVerbatim, Enter: platform.EnterGo}, textAttrs{"off", "none", "false", "text", "go"}},
-		{platform.TextContext{Purpose: platform.PurposePassword, Enter: platform.EnterDone}, textAttrs{"off", "none", "false", "text", "done"}},
-		{platform.TextContext{Purpose: platform.PurposeEmail}, textAttrs{"off", "none", "false", "email", "enter"}},
-		{platform.TextContext{Purpose: platform.PurposeDecimal, Enter: platform.EnterSend}, textAttrs{"off", "none", "false", "decimal", "send"}},
+		{platform.TextContext{Purpose: platform.PurposeText, Multiline: true}, textAttrs{"on", "sentences", "true", "text", "enter", "off"}},
+		{platform.TextContext{Purpose: platform.PurposeSearch, Enter: platform.EnterSearch}, textAttrs{"on", "sentences", "true", "search", "search", "off"}},
+		{platform.TextContext{Purpose: platform.PurposeVerbatim, Enter: platform.EnterGo}, textAttrs{"off", "none", "false", "text", "go", "off"}},
+		{platform.TextContext{Purpose: platform.PurposePassword, Enter: platform.EnterDone}, textAttrs{"off", "none", "false", "text", "done", "off"}},
+		{platform.TextContext{Purpose: platform.PurposeEmail}, textAttrs{"off", "none", "false", "email", "enter", "off"}},
+		{platform.TextContext{Purpose: platform.PurposeDecimal, Enter: platform.EnterSend}, textAttrs{"off", "none", "false", "decimal", "send", "off"}},
+		// What a browser fills the field with is its autocomplete token.
+		{platform.TextContext{Purpose: platform.PurposeVerbatim, Autofill: "username", Enter: platform.EnterGo},
+			textAttrs{"off", "none", "false", "text", "go", "username"}},
+		{platform.TextContext{Purpose: platform.PurposePassword, Autofill: "current-password", Enter: platform.EnterGo},
+			textAttrs{"off", "none", "false", "text", "go", "current-password"}},
+		{platform.TextContext{Purpose: platform.PurposePassword, Autofill: "new-password"},
+			textAttrs{"off", "none", "false", "text", "enter", "new-password"}},
+		{platform.TextContext{Purpose: platform.PurposeEmail, Autofill: "email", Enter: platform.EnterDone},
+			textAttrs{"off", "none", "false", "email", "done", "email"}},
+		{platform.TextContext{Purpose: platform.PurposeTel, Autofill: "tel"}, textAttrs{"off", "none", "false", "tel", "enter", "tel"}},
+		{platform.TextContext{Purpose: platform.PurposeNumber, Autofill: "one-time-code", Enter: platform.EnterDone},
+			textAttrs{"off", "none", "false", "numeric", "done", "one-time-code"}},
+		// A name's words start with a capital, and nothing is corrected.
+		{platform.TextContext{Purpose: platform.PurposeName, Autofill: "name"}, textAttrs{"off", "words", "false", "text", "enter", "name"}},
+		{platform.TextContext{Purpose: platform.PurposeName, Autofill: "address-line1"},
+			textAttrs{"off", "words", "false", "text", "enter", "address-line1"}},
+		{platform.TextContext{Purpose: platform.PurposeName}, textAttrs{"off", "words", "false", "text", "enter", "off"}},
+		// A token of a later HTML is passed on as it is.
+		{platform.TextContext{Purpose: platform.PurposeNumber, Autofill: "cc-number"},
+			textAttrs{"off", "none", "false", "numeric", "enter", "cc-number"}},
 	} {
 		if got := attrsOf(c.ctx); got != c.want {
 			t.Errorf("attrsOf(%+v) = %v, want %v", c.ctx, got, c.want)
+		}
+	}
+}
+
+// A masked field types into a password input, and a single-line field that a
+// browser fills into a text input; the rest into the textarea.
+func TestLineOf(t *testing.T) {
+	for _, c := range []struct {
+		ctx  platform.TextContext
+		want string
+	}{
+		{platform.TextContext{Purpose: platform.PurposeText, Multiline: true}, ""},
+		{platform.TextContext{Purpose: platform.PurposeVerbatim}, ""},
+		{platform.TextContext{Purpose: platform.PurposeEmail}, ""},
+		{platform.TextContext{Purpose: platform.PurposePassword}, "password"},
+		{platform.TextContext{Purpose: platform.PurposePassword, Autofill: "off"}, "password"},
+		{platform.TextContext{Purpose: platform.PurposePassword, Autofill: "new-password"}, "password"},
+		{platform.TextContext{Purpose: platform.PurposeVerbatim, Autofill: "username"}, "text"},
+		{platform.TextContext{Purpose: platform.PurposeVerbatim, Autofill: "current-password"}, "text"}, // a revealed password
+		{platform.TextContext{Purpose: platform.PurposeNumber, Autofill: "one-time-code"}, "text"},
+		{platform.TextContext{Purpose: platform.PurposeVerbatim, Autofill: "off"}, ""},
+		{platform.TextContext{Purpose: platform.PurposeName, Autofill: "street-address", Multiline: true}, ""},
+	} {
+		if got := lineOf(c.ctx); got != c.want {
+			t.Errorf("lineOf(%+v) = %q, want %q", c.ctx, got, c.want)
 		}
 	}
 }
@@ -134,6 +179,7 @@ type textApp struct {
 	keys          []input.Key
 	purpose       platform.TextPurpose
 	noText        bool // a masked field's: its text is not shown
+	frames        int  // the frames drawn
 }
 
 func (a *textApp) OnEvent(_ platform.Window, e platform.Event) {
@@ -154,7 +200,7 @@ func (a *textApp) OnEvent(_ platform.Window, e platform.Event) {
 	}
 }
 
-func (a *textApp) OnFrame(platform.Window) bool { return false }
+func (a *textApp) OnFrame(platform.Window) bool { a.frames++; return false }
 
 func (a *textApp) context() platform.TextContext {
 	return platform.TextContext{Focused: true, Text: a.text, Anchor: a.anchor, Caret: a.caret, HasText: !a.noText, Purpose: a.purpose,
@@ -337,13 +383,17 @@ func TestTextareaComposition(t *testing.T) {
 func TestTextareaEmptyForMaskedField(t *testing.T) {
 	w, _ := touchWindow(t)
 	withPage(t, w)
-	area := js.Global().Call("eval", fakeArea)
-	w.text.area, w.text.focused = area, true
+	main, area := js.Global().Call("eval", fakeArea), js.Global().Call("eval", fakeArea)
+	w.text.area, w.text.main, w.text.line, w.text.focused = main, main, area, true
 	app := &textApp{noText: true, purpose: platform.PurposePassword}
 	w.handler = app
 	w.SetTextContext(app.context())
+	if !w.text.area.Equal(area) || area.Get("attrs").Get("type").String() != "password" || area.Get("focuses").Int() != 1 {
+		t.Fatalf("a password's text goes to the textarea, or to an input of type %v that has %d focuses",
+			area.Get("attrs").Get("type"), area.Get("focuses").Int())
+	}
 	if area.Get("attrs").Get("autocorrect").String() != "off" {
-		t.Error("a password's textarea corrects words")
+		t.Error("a password's input corrects words")
 	}
 	area.Call("replace", 0, 0, "pw")
 	if !w.areaInput(area.Get("value").String(), 2, 2, false, false) {
@@ -437,5 +487,84 @@ func TestTextareaAttributesForField(t *testing.T) {
 	p.w.SetTextContext(platform.TextContext{}) // the focus left the fields
 	if attr("inputmode") != "email" {
 		t.Errorf("a focus that left the fields changed inputmode to %s", attr("inputmode"))
+	}
+}
+
+// A field that a browser fills takes text in an input, which takes the page's
+// focus from the textarea and the field's attributes, and holds its text as the
+// textarea would; text the browser fills in is an edit of the field, as typed
+// text is. Another field takes the textarea again, which takes the focus back.
+func TestInputForAutofill(t *testing.T) {
+	p := newTextPage(t, "")
+	main, line := p.area, js.Global().Call("eval", fakeArea)
+	p.w.text.main, p.w.text.line = main, line
+	p.app.text, p.app.anchor, p.app.caret = "ja", 2, 2
+	c := p.app.context()
+	c.Purpose, c.Autofill, c.Multiline = platform.PurposeVerbatim, "username", false
+	runPosted()
+	p.w.SetTextContext(c)
+	attr := func(a js.Value, name string) string { return a.Get("attrs").Get(name).String() }
+	if !p.w.text.area.Equal(line) || line.Get("focuses").Int() != 1 || attr(line, "autocomplete") != "username" ||
+		attr(line, "autocapitalize") != "none" || attr(line, "type") != "text" {
+		t.Fatalf("a username field: input in use %v, %d focuses, autocomplete %s, autocapitalize %s, type %s",
+			p.w.text.area.Equal(line), line.Get("focuses").Int(), attr(line, "autocomplete"), attr(line, "autocapitalize"),
+			attr(line, "type"))
+	}
+	if line.Get("value").String() != "ja" || main.Get("value").String() != "" {
+		t.Errorf("the input holds %q and the textarea %q, want the field's text in the input alone",
+			line.Get("value").String(), main.Get("value").String())
+	}
+	// The browser fills in the user's name: the value replaced, the caret at its end.
+	line.Call("replace", 0, 2, "jamb.user")
+	p.w.areaInput(line.Get("value").String(), 9, 9, false, false)
+	runPosted()
+	if p.app.text != "jamb.user" || p.app.caret != 9 {
+		t.Errorf("after the browser filled the field, it holds %q with the caret at %d", p.app.text, p.app.caret)
+	}
+	// Another field, of prose, takes the textarea again.
+	p.app.purpose = platform.PurposeText
+	focuses := main.Get("focuses").Int()
+	p.frame()
+	if !p.w.text.area.Equal(main) || main.Get("focuses").Int() != focuses+1 || attr(main, "autocomplete") != "off" ||
+		line.Get("value").String() != "" {
+		t.Errorf("a prose field: textarea in use %v, %d focuses, autocomplete %s, the input holds %q",
+			p.w.text.area.Equal(main), main.Get("focuses").Int()-focuses, attr(main, "autocomplete"), line.Get("value").String())
+	}
+}
+
+// The browser selecting all the textarea holds of a long text, as its menu's
+// Select All does, selects all of the field.
+func TestBrowserSelectsAllOfLongText(t *testing.T) {
+	text := strings.Repeat("word ", 2000)
+	p := newTextPage(t, text)
+	n := utf16Len(p.value())
+	p.area.Call("setSelectionRange", 0, n)
+	p.w.areaSelect(0, n, false)
+	runPosted()
+	if p.app.anchor != 0 || p.app.caret != len(text) {
+		t.Errorf("Select All in the textarea selected %d-%d of the field, want 0-%d", p.app.anchor, p.app.caret, len(text))
+	}
+}
+
+// A key that the app handles in a text field, as End, draws a frame at once, in
+// which the textarea follows the field's caret: the next key that the browser
+// types, perhaps before the display's next frame, goes there. A key that the
+// browser types draws none.
+func TestHandledKeyDrawsFrame(t *testing.T) {
+	p := newTextPage(t, "abc")
+	p.w.ready = true
+	if !p.w.key(keyEvent{down: true, code: "End", key: "End"}) {
+		t.Fatal("End in a text field is not prevented")
+	}
+	runPosted()
+	if p.app.frames != 1 {
+		t.Errorf("End in a text field drew %d frames, want 1", p.app.frames)
+	}
+	if p.w.key(keyEvent{down: true, code: "KeyX", key: "x"}) {
+		t.Fatal("a typed key in a text field is prevented")
+	}
+	runPosted()
+	if p.app.frames != 1 {
+		t.Errorf("a typed key drew %d frames, want none", p.app.frames-1)
 	}
 }

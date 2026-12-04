@@ -8,7 +8,10 @@
 //  1. a text area;
 //  2. a text area with Markdown's marks (markdown.EditMarks), as a chat
 //     composer has, whose code is monospace and whose syntax hides;
-//  3. a text area with text of 18 pixels.
+//  3. a text area with text of 18 pixels;
+//  4. a user name, which a browser fills (TextInput.Autofill);
+//  5. a password (a Masked TextInput);
+//  6. a one-time code of six digits (OTPInput).
 package main
 
 import (
@@ -19,6 +22,7 @@ import (
 
 func main() {
 	line, area, md, big := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
+	user, pw, code := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
 	marks := markdown.EditMarks(markdown.EditStyle{})
 	app.New().Run(app.Window{
 		Title: "fields",
@@ -30,7 +34,10 @@ func main() {
 				Child(slot(ui.TextInput(line).Label("Line").Width(ui.Px(330)))).
 				Child(slot(ui.TextArea(area).Label("Area").Width(ui.Px(330)).Height(ui.Px(100)))).
 				Child(slot(ui.TextArea(md).Label("Markdown").Marks(marks).Width(ui.Px(330)).Height(ui.Px(100)))).
-				Child(slot(ui.TextArea(big).Label("Large").Style(ui.Style{FontSize: 18}).Width(ui.Px(330)).Height(ui.Px(100))))
+				Child(slot(ui.TextArea(big).Label("Large").Style(ui.Style{FontSize: 18}).Width(ui.Px(330)).Height(ui.Px(100)))).
+				Child(slot(ui.TextInput(user).Label("User").Autofill(ui.AutofillUsername).Width(ui.Px(330)))).
+				Child(slot(ui.TextInput(pw).Label("Password").Masked().Width(ui.Px(330)))).
+				Child(slot(ui.OTPInput("Code", code, 6)))
 		},
 	})
 }

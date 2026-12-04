@@ -44,6 +44,7 @@ type mirror struct {
 	text  string // the field's text from base
 	// anchor and caret are the ends of the selection, as byte offsets in text.
 	anchor, caret int
+	total         int // the length of the field's text
 }
 
 // end returns where the mirror ends in the field's text.
@@ -162,14 +163,17 @@ func compositionIn(s, old, data string, caret int) (start, end int) {
 }
 
 // textAttrs are the textarea's attributes for the field it mirrors, which a
-// phone's keyboard follows: autocorrect, autocapitalize, spellcheck, inputmode
-// and enterkeyhint.
-type textAttrs [5]string
+// phone's keyboard and the browser follow: autocorrect, autocapitalize,
+// spellcheck, inputmode, enterkeyhint and autocomplete.
+type textAttrs [6]string
 
 // textAttrNames are the names of the attributes of textAttrs, in order.
-var textAttrNames = [5]string{"autocorrect", "autocapitalize", "spellcheck", "inputmode", "enterkeyhint"}
+var textAttrNames = [6]string{"autocorrect", "autocapitalize", "spellcheck", "inputmode", "enterkeyhint", "autocomplete"}
 
-// attrsOf returns the textarea's attributes for the field c.
+// attrsOf returns the textarea's attributes for the field c. Prose is corrected
+// and checked for spelling, and its sentences start with a capital; a name's
+// words start with a capital; the rest is typed as it is. The field's Autofill
+// is the autocomplete token, which is "off" for a field that has none.
 func attrsOf(c platform.TextContext) textAttrs {
 	enter := [...]string{platform.EnterNewLine: "enter", platform.EnterDone: "done", platform.EnterGo: "go",
 		platform.EnterSend: "send", platform.EnterSearch: "search"}
@@ -177,12 +181,18 @@ func attrsOf(c platform.TextContext) textAttrs {
 	if int(c.Enter) < len(enter) {
 		hint = enter[c.Enter]
 	}
+	fill := c.Autofill
+	if fill == "" {
+		fill = "off"
+	}
 	mode := "text"
 	switch c.Purpose {
 	case platform.PurposeText:
-		return textAttrs{"on", "sentences", "true", mode, hint}
+		return textAttrs{"on", "sentences", "true", mode, hint, fill}
 	case platform.PurposeSearch:
-		return textAttrs{"on", "sentences", "true", "search", hint}
+		return textAttrs{"on", "sentences", "true", "search", hint, fill}
+	case platform.PurposeName:
+		return textAttrs{"off", "words", "false", mode, hint, fill}
 	case platform.PurposeEmail:
 		mode = "email"
 	case platform.PurposeURL:
@@ -194,5 +204,21 @@ func attrsOf(c platform.TextContext) textAttrs {
 	case platform.PurposeTel:
 		mode = "tel"
 	}
-	return textAttrs{"off", "none", "false", mode, hint}
+	return textAttrs{"off", "none", "false", mode, hint, fill}
+}
+
+// lineOf returns the type of the <input> that takes the text of the field c in
+// place of the textarea, or "" for none. A masked field's is a password input,
+// which a phone's keyboard learns nothing from, and a password manager fills;
+// a single-line field that a browser may fill (see
+// platform.TextContext.Autofill) has a text input, as browsers fill inputs
+// and seldom a textarea, and never the editable element.
+func lineOf(c platform.TextContext) string {
+	switch {
+	case c.Purpose == platform.PurposePassword:
+		return "password"
+	case c.Autofill != "" && c.Autofill != "off" && !c.Multiline:
+		return "text"
+	}
+	return ""
 }

@@ -94,7 +94,10 @@ func resolveOTPInput(ctx *Context, scale float32, disabled bool, inst, st *OTPIn
 // them here too.
 //
 // It takes digits only, unless it is Alphanumeric. An input method's composition is
-// not shown in the boxes: the text it confirms is typed as typed text is.
+// not shown in the boxes: the text it confirms is typed as typed text is. On the
+// web, a phone's keyboard shows digits for it, and offers a code that arrives by
+// text message, as the browser's AutofillOneTimeCode does; choosing it types the
+// code. A Masked input, as for a PIN, is offered no code.
 //
 // Assistive technology sees one text field named by its label, whose value is the
 // code, or a dot for each character when it is Masked, with the password state.
@@ -397,6 +400,20 @@ func (o *OTPInputElement) expand(ctx *Context) Element {
 			rs, _ := current()
 			caret.Set(len(rs))
 		})
+		// For a phone's keyboard, a code of digits, or of letters typed as they are,
+		// which the keyboard offers when one arrives by text message, unless the
+		// input is Masked, as for a PIN; Enter submits a form, or is done.
+		typed := &typedText{purpose: PurposeNumber, autofill: AutofillOneTimeCode, enter: enterDone}
+		if o.alphanumeric {
+			typed.purpose = PurposeVerbatim
+		}
+		if o.masked {
+			typed.autofill = ""
+		}
+		if w.onEnter != nil {
+			typed.enter = enterGo
+		}
+		root.watches().typed = typed
 		// The keys are a single-line field's actions, so the bindings of fields apply.
 		root.KeyContext("Editor mode=single_line").Focusable().OnTextInput(insert).
 			OnAction(moveLeft, move(func(_ []rune, c int) int { return c - 1 })).

@@ -63,10 +63,11 @@ the page, or in a `<canvas id="jamb">` when the page has one.
   buttons. `Window.OpenURL` opens a new tab.
 - **Phones.** A window that is the whole page covers what shows of the page, so it ends at the
   top of a phone's keyboard, and the app lays itself out again in what is left: a text field at
-  the bottom of the window stays above the keyboard. It also stays out of the insets of a display
-  with a notch, round corners or a home indicator (the safe area), where the page's background
-  shows, in the theme's background color; the browser's own frame takes that color too, where
-  it follows the page's `theme-color`. Give the page
+  the bottom of the window stays above the keyboard, and the focused field's caret scrolls back
+  into view in a scroll container when the window gets shorter. It also stays out of the insets
+  of a display with a notch, round corners or a home indicator (the safe area), where the
+  page's background shows, in the theme's background color; the browser's own frame takes that
+  color too, where it follows the page's `theme-color`. Give the page
   `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`,
   as the page of `build.sh` has. `ctx.WindowSize()` is the size to lay out for: a phone in
   portrait is about 360 to 430 wide. A `<canvas id="jamb">` of the page's own is the page's to
@@ -94,17 +95,23 @@ the page, or in a `<canvas id="jamb">` when the page has one.
   finger lifts. The handles go when the selection is cleared or typed over, and when a key,
   the mouse or a finger elsewhere is pressed. A mouse's selection has none (see
   [text.md](text.md#selectable-text)).
-- **Text input.** While a text field has focus, a hidden textarea of the page has it too, at
-  the field's caret: a phone shows its keyboard, and input methods (IME) compose in the field
-  and put their window by the caret. On an iPhone or an iPad, an editable element
-  (`contenteditable`, plain text only) takes the textarea's place and lies over the field's
-  text, and takes the touches there, which reach the app as those on the canvas do: iOS moves
-  the caret by where the text is on screen, and the keyboard's trackpad (a long press of the
-  space bar, then a drag) moves the field's caret along a line and from line to line. The
-  element's text, which is transparent, is laid out from the field's own layout: each piece in
-  a span in the face the field draws it in (the font files the app holds, the Go fonts it
-  fetched or those registered with `App.Font`, given to the page, which fetches nothing
-  again), at the size the field lays its text out at; the kerning jamb applies, and the
+- **Text input.** While a text field has focus, an element of the page that takes text has the
+  page's focus too: a phone shows its keyboard, and input methods (IME) compose in the field and
+  put their window by the caret. Which element it is depends on the browser and the field:
+
+  | Where | Element |
+  |---|---|
+  | Chromium and Safari on a computer (a page whose pointer is a mouse or a trackpad), an iPhone, an iPad | An editable element (`contenteditable`, plain text only) over the field's text |
+  | Android, Firefox, and a page without the host script, as a build with Go makes | A hidden textarea at the caret |
+  | A `Masked` field, and a single-line field with `Autofill`, anywhere | An `<input>` over the field (see Autofill below) |
+
+  The editable element takes the touches and clicks on the field, which reach the app as those
+  on the canvas do. iOS moves the caret by where the text is on screen: the keyboard's trackpad
+  (a long press of the space bar, then a drag) moves the field's caret along a line and from
+  line to line. The element's text, which does not show, is laid out from the field's own
+  layout: each piece in a span in the face the field draws it in (the font files the app holds,
+  the Go fonts it fetched or those registered with `App.Font`, given to the page, which fetches
+  nothing again), at the size the field lays its text out at; the kerning jamb applies, and the
   rounding of its advances once it adds up, as the spacing of a character; the syntax that a
   field's marks hide (`TextAreaElement.Marks`, as `markdown.EditMarks`) in spans of no width;
   a tab as a box of the width the field gives it; a character none of the field's fonts has in
@@ -114,23 +121,84 @@ the page, or in a `<canvas id="jamb">` when the page has one.
   break where the field's do: measured in WebKit and Chromium, each boundary between two
   characters is within half a pixel of the field's (`scripts/web/browser.cjs` checks it, with
   `jambEnv.JAMB_TEXT_LAYOUT = "1"`, which has the app give the element the field's carets).
-  Until the page has loaded a face, its pieces are in the system font. A page without the host
-  script, as a build with Go makes, keeps the textarea at the caret.
+  Until the page has loaded a face, its pieces are in the system font. On Android the keyboard
+  composes each word, which it does most reliably in a textarea; Firefox keeps the textarea, as
+  the editable element was not checked there.
 
-  The textarea, or the element, holds the field's text around the caret (up to about 2,000
-  bytes either side, from the start of a line) and its selection, as a phone's keyboard needs
-  to see them: it corrects words, capitalizes sentences, suggests and completes words, types a
-  period for a double space, expands text replacements, takes dictation, and its own cursor
-  movement (a long press of the space bar on an iPhone) moves the field's caret. The browser
-  edits it as it would any, and the app takes what changed in its text as an edit of the field,
-  with undo; the field's text goes back to it only when the app changed it, as for a key the
-  app handles itself. The element is split into its spans again after an edit, keeping those
-  whose text is as it should be, so that the browser's own edit stands. The field's `Purpose`
-  gives the textarea its `autocorrect`, `autocapitalize`, `spellcheck` and `inputmode` (see
-  [widgets-forms.md](widgets-forms.md)), and its Enter its `enterkeyhint`: a new line in a
-  `TextArea`, Go for a field with `OnSubmit`, Search for a search, and Done otherwise. A
-  `Masked` field, one with a `Format`, a read-only one and an element that takes text itself,
-  such as a code editor, show the keyboard no text, and correct nothing.
+  The element holds the field's text around the caret (up to about 2,000 bytes either side,
+  from the start of a line) and its selection, as a phone's keyboard needs to see them: it
+  corrects words, capitalizes sentences, suggests and completes words, types a period for a
+  double space, expands text replacements, takes dictation, and its own cursor movement (a long
+  press of the space bar on an iPhone) moves the field's caret. The browser edits it as it
+  would any, and the app takes what changed in its text as an edit of the field, with undo; the
+  field's text goes back to it only when the app changed it, as for a key the app handles
+  itself. A key the app handles in a field, as Backspace, an arrow or Ctrl+A, draws a frame at
+  once, so the element follows the field before the next key the browser types. The editable
+  element is split into its spans again after an edit, keeping those whose text is as it
+  should be, so that the browser's own edit stands. A `Masked` field, one with a `Format`, a
+  read-only one and an element that takes text itself, such as a code editor, show the
+  keyboard no text, and correct nothing: what is typed is taken from the element and removed.
+
+  The field's `Purpose` (see [widgets-forms.md](widgets-forms.md)) gives the element its
+  `autocorrect`, `autocapitalize`, `spellcheck` and `inputmode`:
+
+  | Purpose | autocorrect | autocapitalize | spellcheck | inputmode |
+  |---|---|---|---|---|
+  | `PurposeText` (the default) | on | sentences | true | text |
+  | `PurposeSearch` | on | sentences | true | search |
+  | `PurposeName` | off | words | false | text |
+  | `PurposeVerbatim`, and a `Masked` field | off | none | false | text |
+  | `PurposeEmail`, `PurposeURL`, `PurposeNumber`, `PurposeDecimal`, `PurposeTel` | off | none | false | email, url, numeric, decimal, tel |
+
+  Its Enter gives `enterkeyhint`: a new line in a `TextArea`, Go for a field with `OnSubmit` or
+  a one-time code input in a form, Search for a search, and Done otherwise. A phone's keyboard
+  reads these when the element takes the focus, so the element takes it again when they change
+  in a tap or a key press.
+- **Spell checking.** In Chromium and Safari on a computer, the editable element shows the
+  browser's marks under misspelled words, where the field draws the words, and nothing else of
+  its own: its caret and its selection are transparent, and its text has the least opacity
+  there is, which changes no pixel by more than a level (Chromium draws no marks on text that
+  is fully transparent). Only prose is checked: `PurposeText` and `PurposeSearch`. A right click
+  on the field opens the browser's context menu, in place of the app's: on a misspelled word,
+  Chromium selects the word, which selects it in the field, and lists its suggestions, and the
+  one chosen replaces the word in the field as an edit that Undo takes back. Cut, Copy and
+  Paste in the menu do what the app's keys do, and so do Undo and Redo where the browser offers
+  them; Select All selects all of the field. This
+  was measured in Chromium on Linux, where the marks fall under the misspelled words of a text
+  area; Safari on macOS was not tried. A browser checks only with a dictionary: Chromium
+  downloads one with its first profile, and a headless one has none, so `browser.cjs` checks
+  the element's attributes and style, the right click and the replacement, and not the marks.
+
+  On an iPhone or an iPad the editable element shows nothing: WebKit there draws its own caret,
+  selection and selection handles over an editable element that is not fully transparent,
+  which would double the field's. The keyboard corrects words as they are typed and suggests
+  others above its keys, and a long press keeps opening the app's menu, which has no
+  suggestions. On Android the keyboard corrects and suggests words in the same way, from the
+  textarea, whose marks do not show; Firefox does not show them either.
+- **Autofill.** A field's `Autofill` (see [widgets-forms.md](widgets-forms.md)) is the token of
+  the HTML `autocomplete` attribute that browsers, password managers and phone keyboards fill
+  fields by: `username`, `current-password`, `new-password`, `email`, `tel`, `name`, the parts
+  of an address, `one-time-code`, or any other. A single-line field with one, and a `Masked`
+  field, which takes `current-password` unless it is given another, take text in an `<input>`
+  that lies over the field, in a `<form>` of its own that is never submitted, with the token as
+  its `autocomplete` and the attributes of the field's purpose. The input of a `Masked` field
+  is a password input, which a phone's keyboard learns nothing from; it holds none of the
+  field's text, as the textarea did not, and what is typed, pasted or filled into it is taken
+  and removed. The input of any other field holds its text as the textarea does. What the
+  browser fills in reaches the field as an edit, which Undo takes back, or, in a `Masked`
+  field, as typed text. A `ui.OTPInput` takes `one-time-code` and digits (`inputmode=numeric`),
+  so iOS and Android offer a code that arrived by text message above the keyboard, and choosing
+  it fills the boxes; a `Masked` one, as for a PIN, is offered none. Every other field leaves
+  `autocomplete` off. A `TextArea` has no `Autofill`.
+
+  One input serves the fields in turn, so a browser or a password manager fills the field that
+  has the focus: one that fills a whole sign-in form at once fills the user name when that has
+  the focus, and the password when it has. As a `Masked` field's input never holds the
+  password, a browser may not offer to save a password the user typed. A password manager that
+  draws a button of its own into a page's fields may not find the input. `browser.cjs` checks
+  the inputs' types and tokens, and that a value set as Chromium's autofill sets it reaches the
+  field; the browsers' own autofill, iCloud Keychain and the text message codes of iOS and
+  Android need a real device and saved data, and were not tried.
 - **Clipboard.** Copying writes the system's clipboard, text or an image
   (`ctx.SetClipboardImage`), and pasting into a text field with Ctrl+V (or the browser's paste)
   reads it: its text, or else its image, such as a screenshot, which a field's `OnPasteImage`

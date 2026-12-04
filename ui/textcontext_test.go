@@ -262,3 +262,90 @@ func TestTextContextRuns(t *testing.T) {
 		t.Errorf("a text area's lines wrap at %v", c.WrapWidth)
 	}
 }
+
+// A field says what a browser may fill it with, and a field with Autofill and no
+// Purpose takes the purpose of what it holds. A masked field is filled with the
+// current password unless it is given another token, and reports where it shows
+// its text, though not its text. A one-time code input is a single line of
+// digits filled with a code.
+func TestTextContextAutofill(t *testing.T) {
+	user, pw, newPW, name, mail, city, code, pin := ui.NewSignal(""), ui.NewSignal("x"), ui.NewSignal(""), ui.NewSignal(""),
+		ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(user).Key("user").Label("User").Autofill(ui.AutofillUsername),
+			ui.TextInput(pw).Key("pw").Label("Password").Masked(),
+			ui.TextInput(newPW).Key("new").Label("New password").Masked().Autofill(ui.AutofillNewPassword),
+			ui.TextInput(name).Key("name").Label("Name").Autofill(ui.AutofillName),
+			ui.TextInput(mail).Key("mail").Label("Email").Autofill(ui.AutofillEmail),
+			ui.TextInput(city).Key("city").Label("City").Autofill(ui.AutofillCity).Purpose(ui.PurposeText),
+			ui.OTPInput("Code", code, 6).Key("code"),
+			ui.OTPInput("PIN", pin, 4).Key("pin").Masked().Alphanumeric(),
+		)
+	})
+	h := hostText(u)
+	const purposeName = 9
+	for _, f := range []struct {
+		key      string
+		hasText  bool
+		purpose  uint8
+		autofill string
+	}{
+		{"user", true, purposeVerbatim, "username"},
+		{"pw", false, purposePassword, "current-password"},
+		{"new", false, purposePassword, "new-password"},
+		{"name", true, purposeName, "name"},
+		{"mail", true, purposeEmail, "email"},
+		{"city", true, purposeText, "address-level2"},
+		{"code", false, purposeNumber, "one-time-code"},
+		{"pin", false, purposeVerbatim, ""},
+	} {
+		u.Get(f.key).Click()
+		u.Frame()
+		c := h.TextContext()
+		if !c.Focused || c.HasText != f.hasText || c.Purpose != f.purpose || c.Autofill != f.autofill || c.Multiline {
+			t.Errorf("%s: context %+v; want text shown %v, purpose %d, autofill %q, one line", f.key, c, f.hasText, f.purpose,
+				f.autofill)
+		}
+	}
+	u.Get("pw").Click()
+	u.Frame()
+	if c := h.TextContext(); c.Box[2] <= 0 || c.Box[3] <= 0 || c.Text != "" {
+		t.Errorf("a masked field reports its box %v and its text %q, want its box and no text", c.Box, c.Text)
+	}
+	// A one-time code input is text input, at its boxes, for which a page shows
+	// a phone's keyboard.
+	u.Get("code").Click()
+	u.Frame()
+	if c := h.TextContext(); c.Enter != enterDone {
+		t.Errorf("a one-time code's Enter is %d, want Done", c.Enter)
+	}
+	rh := uihost.Of(u.Runtime()).(interface{ TextInputRect() (ui.Rect, bool) })
+	if r, ok := rh.TextInputRect(); !ok || r.W <= 0 || r.H <= 0 {
+		t.Errorf("a focused one-time code input reports text input %v at %v, want its boxes", ok, r)
+	}
+}
+
+// When the window gets shorter, as a page does when a phone's keyboard comes up
+// over it, the focused field's caret scrolls back into view.
+func TestCaretRevealedWhenWindowShrinks(t *testing.T) {
+	v := ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Grow(1).ScrollY().Children(
+			ui.Div().Height(ui.Px(500)).Shrink(0),
+			ui.TextInput(v).Key("field").Label("Field"),
+			ui.Div().Height(ui.Px(400)).Shrink(0),
+		)
+	}, uitest.Size(400, 600))
+	u.Get("field").Click()
+	u.Frame()
+	if b := u.Get("field").Bounds(); b.Y+b.H > 600 {
+		t.Fatalf("the field is at %v before the window shrinks", b)
+	}
+	u.Runtime().SetViewport(400, 300, 1)
+	u.Frame()
+	u.Frame()
+	if b := u.Get("field").Bounds(); b.Y+b.H > 300 || b.Y < 0 {
+		t.Errorf("after the window shrank to 300 high, the field is at %v", b)
+	}
+}
