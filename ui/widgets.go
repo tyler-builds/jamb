@@ -1159,7 +1159,7 @@ func (f *fieldOptions) expand(ctx *Context, st *FieldStyle, multiline bool, minR
 	}
 	switch {
 	case f.purposeSet:
-	case f.autofill != "":
+	case f.autofill != "" && f.autofill != AutofillOff:
 		ed.purpose = f.autofill.purpose()
 	case f.format != nil:
 		ed.purpose = PurposeVerbatim

@@ -597,6 +597,11 @@ const (
 	// in the focused text field: Start is the selection's anchor and End its
 	// caret, as byte offsets in the text of the TextContext.
 	EventTextSelect
+	// EventTextFill is sent when a browser or a password manager fills the
+	// focused text field with Text, replacing all of its text, in a field that
+	// shows the window none of it (see TextContext.HasText), as a masked one:
+	// the window cannot say which of its bytes Text replaces.
+	EventTextFill
 )
 
 // GesturePhase says where a gesture is, for an EventGesture.

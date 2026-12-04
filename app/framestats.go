@@ -60,7 +60,7 @@ var inputNames = [inputKinds]string{"key", "move", "click", "scroll"}
 func inputKindOf(k platform.EventKind) (inputKind, bool) {
 	switch k {
 	case platform.EventKeyDown, platform.EventKeyUp, platform.EventTextInput, platform.EventTextEdit,
-		platform.EventTextSelect:
+		platform.EventTextSelect, platform.EventTextFill:
 		return inputKey, true
 	case platform.EventMouseMove:
 		return inputMove, true

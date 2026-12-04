@@ -16,6 +16,7 @@ type textHost interface {
 	TextContext() uihost.TextContext
 	TextEdit(start, end int, s string)
 	TextSelect(anchor, caret int)
+	TextFill(s string)
 }
 
 func hostText(u *uitest.UI) textHost { return uihost.Of(u.Runtime()).(textHost) }
@@ -347,5 +348,66 @@ func TestCaretRevealedWhenWindowShrinks(t *testing.T) {
 	u.Frame()
 	if b := u.Get("field").Bounds(); b.Y+b.H > 300 || b.Y < 0 {
 		t.Errorf("after the window shrank to 300 high, the field is at %v", b)
+	}
+}
+
+// A browser's fill replaces all of a field's text, a masked one's too, as one
+// edit that Undo takes back; a one-time code input takes the whole code.
+func TestTextFill(t *testing.T) {
+	pw, code := ui.NewSignal(""), ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(pw).Key("pw").Label("Password").Masked(),
+			ui.OTPInput("Code", code, 6).Key("code"),
+		)
+	})
+	h := hostText(u)
+	u.Get("pw").Click()
+	u.Type("half")
+	h.TextFill("saved-one")
+	u.Frame()
+	h.TextFill("saved-two")
+	u.Frame()
+	if pw.Get() != "saved-two" {
+		t.Fatalf("after two fills over typed text the field holds %q, want the second fill", pw.Get())
+	}
+	u.Press("Ctrl+Z")
+	if pw.Get() != "saved-one" {
+		t.Errorf("Undo after the second fill leaves %q, want the first", pw.Get())
+	}
+	u.Press("Ctrl+Z")
+	if pw.Get() != "half" {
+		t.Errorf("Undo after the first fill leaves %q, want the typed text", pw.Get())
+	}
+	u.Get("code").Click()
+	u.Type("123456")
+	h.TextFill("654321")
+	u.Frame()
+	if code.Get() != "654321" {
+		t.Errorf("a fill of a full one-time code gives %q, want the new code", code.Get())
+	}
+}
+
+// AutofillOff leaves a field's purpose as it is without Autofill: prose, or
+// verbatim for a field with a format.
+func TestAutofillOffKeepsPurpose(t *testing.T) {
+	note, phone := ui.NewSignal(""), ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(note).Key("note").Label("Note").Autofill(ui.AutofillOff),
+			ui.TextInput(phone).Key("phone").Label("Phone").Format(ui.TemplateFormat("(999) 999-9999")).
+				Autofill(ui.AutofillOff),
+		)
+	})
+	h := hostText(u)
+	for _, f := range []struct {
+		key     string
+		purpose uint8
+	}{{"note", purposeText}, {"phone", purposeVerbatim}} {
+		u.Get(f.key).Click()
+		u.Frame()
+		if c := h.TextContext(); c.Purpose != f.purpose || c.Autofill != "off" {
+			t.Errorf("%s with AutofillOff: purpose %d, autofill %q; want %d and off", f.key, c.Purpose, c.Autofill, f.purpose)
+		}
 	}
 }

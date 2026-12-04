@@ -422,6 +422,49 @@ async function editable(page, x, y) {
   // The caret goes back where the blink is checked (see main).
   await page.keyboard.press("End");
   await page.keyboard.type(" the.");
+
+  // The element draws nothing of its own over the field: with the canvas
+  // hidden, the page is the same with the element clipped away and without,
+  // with its text and while an input method composes in it.
+  const field = { x: x - 100, y: y - 16, width: 240, height: 32 };
+  const ownDrawing = async (what) => {
+    const shot = async (clip) => {
+      await page.evaluate((c) => {
+        document.querySelector("canvas").style.visibility = "hidden";
+        document.activeElement.style.clipPath = c;
+      }, clip);
+      await page.waitForTimeout(50);
+      return page.screenshot({ clip: field });
+    };
+    const hidden = await shot("inset(50%)"), shown = await shot("");
+    await page.evaluate(() => { document.querySelector("canvas").style.visibility = ""; });
+    const { max } = await compare(page, hidden, shown);
+    console.log(`the editable element draws, ${what}: largest difference ${max}`);
+    if (max > 2) {
+      fs.writeFileSync("element-hidden.png", hidden);
+      fs.writeFileSync("element-shown.png", shown);
+      fail(`the editable element draws over the field ${what} (see element-hidden.png and element-shown.png)`);
+    }
+  };
+  await ownDrawing("with its text");
+  // An input method's composition, committed: the field and the element end
+  // with its text, which Copy of all of the field reads.
+  const session = await cdp(page);
+  await session.send("Input.imeSetComposition", { text: "n", selectionStart: 1, selectionEnd: 1 });
+  await session.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+  await page.waitForTimeout(200);
+  await ownDrawing("while an input method composes");
+  await session.send("Input.insertText", { text: "你" });
+  await page.waitForTimeout(300);
+  const composed = await page.evaluate(focusedText);
+  await page.keyboard.press("Control+A");
+  await page.waitForTimeout(100);
+  await page.evaluate(() => document.activeElement.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true })));
+  await page.waitForTimeout(200);
+  const field2 = await page.evaluate(() => navigator.clipboard.readText().catch((e) => "error: " + e));
+  console.log(`a composition on the editable element: the element holds ${JSON.stringify(composed)}, the field ${JSON.stringify(field2)}`);
+  if (composed !== "jam the.你" || field2 !== "jam the.你") fail("a composition on the editable element does not end with its text");
+  await page.keyboard.press("End");
   return ok;
 }
 
@@ -456,6 +499,39 @@ async function autofill(browser, url) {
     ok = ok && pass;
   };
 
+  // The element a field leaves takes no clicks: after the text area and the
+  // password, a right click where the text area is reaches the app, which
+  // prevents the browser's menu; after the password and the text area, the
+  // password's input takes no clicks.
+  const pointers = () => page.evaluate(() => [getComputedStyle(document.querySelector("[data-jamb-text]")).pointerEvents,
+    getComputedStyle(document.querySelector("form input")).pointerEvents, document.activeElement.tagName]);
+  await page.mouse.click(200, 16 + 120 + 40);
+  await page.waitForTimeout(300);
+  await page.keyboard.type("ab");
+  await page.mouse.click(200, 16 + 5 * 120 + 12);
+  await page.waitForTimeout(300);
+  let pe = await pointers();
+  await page.evaluate(() => {
+    globalThis.jambMenu = null;
+    document.addEventListener("contextmenu", (e) => { globalThis.jambMenu = [e.defaultPrevented, e.target.tagName]; }, { once: true });
+  });
+  await page.mouse.click(200, 16 + 120 + 40, { button: "right" });
+  await page.waitForTimeout(300);
+  const menu = await page.evaluate(() => globalThis.jambMenu);
+  console.log(`text area, then password: the editable element takes pointer events ${pe[0]}, focus on ${pe[2]}; ` +
+    `a right click on the text area: prevented ${menu && menu[0]}, on ${menu && menu[1]}`);
+  if (pe[0] !== "none" || pe[2] !== "INPUT") fail("the editable element left lies over the text area, taking clicks");
+  if (!menu || menu[0] !== true || menu[1] !== "CANVAS") fail("a right click on the text area does not reach the app");
+  await page.keyboard.press("Escape"); // the app's menu
+  await page.waitForTimeout(200);
+  await page.mouse.click(200, 16 + 5 * 120 + 12);
+  await page.waitForTimeout(300);
+  await page.mouse.click(200, 16 + 120 + 40);
+  await page.waitForTimeout(300);
+  pe = await pointers();
+  console.log(`password, then text area: the input takes pointer events ${pe[1]}, focus on ${pe[2]}`);
+  if (pe[1] !== "none" || pe[2] !== "DIV") fail("the input left lies over the password, taking clicks");
+
   await page.mouse.click(200, 16 + 4 * 120 + 12);
   await page.waitForTimeout(300);
   check("a user name's input", await state(), { tag: "INPUT", type: "text", autocomplete: "username", autocapitalize: "none", form: true });
@@ -476,11 +552,24 @@ async function autofill(browser, url) {
   await page.waitForTimeout(300);
   check("a password's input", await state(), { tag: "INPUT", type: "password", autocomplete: "current-password", form: true, value: "" });
   shot = await page.screenshot({ clip: box(5) });
+  await page.keyboard.type("half");
   await fill("hunter2");
   await page.waitForTimeout(200);
   st = await state();
   if (st.value !== "" || shot.equals(await page.screenshot({ clip: box(5) }))) {
     fail(`the browser's fill of the password does not reach the field, or stays in the input (${JSON.stringify(st.value)})`);
+  }
+  // A second fill replaces the first, and what was typed before it: the field
+  // shows as many dots as after the one fill of as long a password.
+  shot = await page.screenshot({ clip: box(5) });
+  await fill("correct");
+  await page.waitForTimeout(200);
+  const again = await page.screenshot({ clip: box(5) });
+  console.log("a second fill of the password replaces the first:", shot.equals(again));
+  if (!shot.equals(again)) {
+    fs.writeFileSync("fill-once.png", shot);
+    fs.writeFileSync("fill-twice.png", again);
+    fail("a second fill of the password does not replace the field's text (see fill-once.png and fill-twice.png)");
   }
   shot = await page.screenshot({ clip: box(5) });
   await page.evaluate(() => {

@@ -163,11 +163,19 @@ the page, or in a `<canvas id="jamb">` when the page has one.
   Chromium selects the word, which selects it in the field, and lists its suggestions, and the
   one chosen replaces the word in the field as an edit that Undo takes back. Cut, Copy and
   Paste in the menu do what the app's keys do, and so do Undo and Redo where the browser offers
-  them; Select All selects all of the field. This
-  was measured in Chromium on Linux, where the marks fall under the misspelled words of a text
-  area; Safari on macOS was not tried. A browser checks only with a dictionary: Chromium
-  downloads one with its first profile, and a headless one has none, so `browser.cjs` checks
-  the element's attributes and style, the right click and the replacement, and not the marks.
+  them; Select All selects all of the field. While an input method composes, the element is
+  hidden, marks and all: the browser draws a highlight of its own under the composition, which
+  no style takes away, and the field draws the composition itself.
+
+  This was measured in Chromium on Linux, where the marks fall under the misspelled words of a
+  text area. A browser checks only with a dictionary: Chromium downloads one with its first
+  profile, and a headless one has none, so `browser.cjs` checks the element's attributes and
+  style, that it draws nothing over the field with its text and while an input method
+  composes, the right click, a replacement and a composition, and not the marks. In
+  Playwright's WebKit (the WebKit of Linux, with the user agent of Safari on macOS), typing
+  reaches the field, the element draws no caret or selection of its own, a right click opens
+  the browser's menu and not the app's, and a replacement reaches the field; its marks, an
+  input method's composition, and Safari on macOS itself were not tried.
 
   On an iPhone or an iPad the editable element shows nothing: WebKit there draws its own caret,
   selection and selection handles over an editable element that is not fully transparent,
@@ -185,11 +193,21 @@ the page, or in a `<canvas id="jamb">` when the page has one.
   is a password input, which a phone's keyboard learns nothing from; it holds none of the
   field's text, as the textarea did not, and what is typed, pasted or filled into it is taken
   and removed. The input of any other field holds its text as the textarea does. What the
-  browser fills in reaches the field as an edit, which Undo takes back, or, in a `Masked`
-  field, as typed text. A `ui.OTPInput` takes `one-time-code` and digits (`inputmode=numeric`),
-  so iOS and Android offer a code that arrived by text message above the keyboard, and choosing
-  it fills the boxes; a `Masked` one, as for a PIN, is offered none. Every other field leaves
-  `autocomplete` off. A `TextArea` has no `Autofill`.
+  browser fills in reaches the field as an edit, which Undo takes back. In a field that shows
+  the input none of its text, a `Masked` one or a one-time code input, a fill replaces all of
+  the field's text, as a fill replaces an input's value, so a second saved password, or one
+  chosen over a password half typed, leaves only itself. A fill is told from typing by its
+  `input` event, which no `beforeinput` event comes before: typing, pasting, dropping and an
+  input method's edits always send one first, and a `beforeinput` of `insertReplacementText`
+  is taken as a fill too, as a keyboard's suggestion replaces a field's text. Chromium's own
+  autofill, run through its DevTools `Autofill.trigger`, sets the value and sends plain
+  `keydown`, `input` and `change` events, with no `beforeinput`. Safari's fill was not
+  observed: a browser that sent a `beforeinput` of `insertText` before its fill would have the
+  fill typed at the caret of a masked field, as before. A `ui.OTPInput` takes `one-time-code` and
+  digits (`inputmode=numeric`), so iOS and Android offer a code that arrived by text message
+  above the keyboard, and choosing it fills the boxes, replacing any code in them; a `Masked`
+  one, as for a PIN, is offered none. Every other field leaves `autocomplete` off, and so does
+  `AutofillOff`, which changes nothing else. A `TextArea` has no `Autofill`.
 
   One input serves the fields in turn, so a browser or a password manager fills the field that
   has the focus: one that fills a whole sign-in form at once fills the user name when that has

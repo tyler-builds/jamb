@@ -23,6 +23,7 @@
   let canvas = null;
   let area = null; // the element that takes text input: the app's hidden textarea, or another (see use)
   let selecting = false; // the document's selectionchange is listened to
+  const marking = new WeakSet(); // the elements that show the browser's marks of misspelled words (see text)
   let text = 0; // the address and the size of the app's buffer for an event's strings
   let textSize = 0;
   let closed = true;
@@ -279,8 +280,12 @@
   };
   const input = () => edited(0);
   // composition delivers a step of an input method's composition, as the app
-  // numbers them: its start, an update and its end.
+  // numbers them: its start, an update and its end. An element that shows the
+  // browser's marks hides while an input method composes in it: the browser
+  // draws the composition's own highlight, which no style takes away, and the
+  // app draws the composition in the field.
   const composition = (kind) => (e) => {
+    if (marking.has(area) && kind !== 1) area.style.opacity = kind === 0 ? "0" : "1";
     if (app.jamb_composition(kind, write(e.data || "").written)) clear();
     app.go_scheduler();
     if (kind === 2) edited(1);
@@ -347,8 +352,9 @@
     // uses another (see use). With menu 1, a right click on the element opens
     // the browser's own context menu, with the spelling suggestions for a
     // misspelled word under the pointer, which Chromium selects, and the app
-    // does not hear it.
+    // does not hear it: the element shows the browser's marks.
     text(element, menu) {
+      if (menu) marking.add(element);
       if (!area) this.use(element);
       if (element.isContentEditable || element.getAttribute("contenteditable") !== null) on(element, "focus", own(focused));
       on(element, "keydown", own(key(1)));
@@ -362,19 +368,23 @@
       selecting = true;
       // Over a text field the element takes the touches and clicks there,
       // which are the canvas's (see place).
+      // A right click on it, while it is the one in use, is the browser's.
+      const browsers = (e) => menu && e.button === 2 && e.currentTarget === area;
       const down = pointer(0);
       on(element, "pointerdown", (e) => {
-        if (!(menu && e.button === 2 && e.pointerType === "mouse")) down(e);
+        if (!(browsers(e) && e.pointerType === "mouse")) down(e);
       });
       on(element, "wheel", wheel, { passive: false });
       on(element, "mousedown", prevent);
       on(element, "contextmenu", (e) => {
-        if (!(menu && e.button === 2)) e.preventDefault();
+        if (!browsers(e)) e.preventDefault();
       });
     },
     // use makes element, which text was given, the one that takes text input:
     // the app's text goes to it, and its events reach the app.
     use(element) {
+      // An element left while an input method composed in it shows again.
+      if (area && marking.has(area)) area.style.opacity = "1";
       area = element;
       editable = element.isContentEditable || element.getAttribute("contenteditable") !== null;
       pending = null;

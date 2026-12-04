@@ -85,7 +85,9 @@ const (
 )
 
 // purpose returns the purpose of a field that a browser fills with a, when the
-// field is given none: the keys and the corrections for what a holds.
+// field is given none: the keys and the corrections for what a holds. A field
+// with AutofillOff, or none, keeps the purpose it has without one, which this
+// does not give (see fieldOptions).
 func (a Autofill) purpose() TextPurpose {
 	switch a {
 	case AutofillName, AutofillGivenName, AutofillFamilyName, AutofillAddressLine1, AutofillAddressLine2, AutofillCity,
@@ -97,8 +99,6 @@ func (a Autofill) purpose() TextPurpose {
 		return PurposeTel
 	case AutofillOneTimeCode:
 		return PurposeNumber
-	case "":
-		return PurposeText
 	}
 	return PurposeVerbatim
 }
@@ -126,10 +126,12 @@ func (ti *TextInputElement) Purpose(p TextPurpose) *TextInputElement {
 // fill the field with, on the web: AutofillUsername and AutofillCurrentPassword
 // for signing in, AutofillEmail, AutofillName or an address's parts for a form
 // about the user, AutofillOneTimeCode for a code sent to them (see Autofill).
-// The text the browser fills in is an edit of the field, which Undo takes back.
+// The text the browser fills in replaces the field's text, as one edit, which
+// Undo takes back.
 // A field with Autofill and no Purpose takes the purpose of what it holds:
 // PurposeName for a name or an address, PurposeEmail, PurposeTel, PurposeNumber
-// for a one-time code, and PurposeVerbatim for the rest. A Masked field takes
+// for a one-time code, and PurposeVerbatim for the rest; AutofillOff leaves the
+// purpose as it is without Autofill. A Masked field takes
 // AutofillCurrentPassword unless it is given another. Desktop windows ignore it.
 func (ti *TextInputElement) Autofill(a Autofill) *TextInputElement {
 	ti.autofill = a
@@ -220,6 +222,7 @@ type typedText struct {
 	purpose  TextPurpose
 	autofill Autofill
 	enter    uint8
+	fill     func(string) // replaces what the element holds with a browser's fill, or nil
 }
 
 // textBox is where an editor shows its text, in logical window coordinates:
@@ -266,6 +269,35 @@ func (rt *Runtime) hostTextEdit(start, end int, s string) {
 	if strings.HasSuffix(s, " ") {
 		es.lastKind = editOther // words are undo steps, as in editorInput
 	}
+}
+
+// hostTextFill replaces all of the focused field's text with s, as a browser or
+// a password manager fills a field, a masked one too (see
+// platform.EventTextFill): one edit, which is an undo step of its own; a field
+// with a format takes s as it takes a paste. An element that takes typed text
+// replaces what it holds when it says how (see typedText.fill), and types s
+// otherwise.
+func (rt *Runtime) hostTextFill(s string) {
+	n, es, v := rt.editorOf(rt.focusID)
+	if n == nil {
+		if d := rt.byID[rt.focusID]; d != nil && d.div != nil && d.div.h.onTextInput != nil {
+			if t := d.div.watch; t != nil && t.typed != nil && t.typed.fill != nil {
+				t.typed.fill(s)
+			} else {
+				d.div.h.onTextInput(s)
+			}
+		}
+		return
+	}
+	if n.editor.locked() {
+		return
+	}
+	if rt.composing == n.id {
+		rt.dropComposition()
+	}
+	es.anchor, es.caret = 0, len(v)
+	rt.editorInput(n.id, s, editOther, true)
+	es.lastKind = editOther // the next typing is an undo step of its own
 }
 
 // hostTextSelect selects from anchor to caret in the focused field, as byte

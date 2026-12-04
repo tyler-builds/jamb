@@ -77,6 +77,10 @@ type textState struct {
 	attrs    textAttrs // the textarea's attributes for the focused field (see attrsOf)
 	mirror   mirror    // what the textarea holds of the focused field
 	compData string    // what the input method composes, as its last compositionupdate said
+	// before is the inputType of the beforeinput event since the last input
+	// event, and sawBefore is set when there was one (see areaInput).
+	before    string
+	sawBefore bool
 
 	// overlay is set where the editable element takes the textarea's place
 	// and lies over the field's text (see editable.go), and shown where it
@@ -331,7 +335,12 @@ func (w *window) useArea(kind string, at textAttrs) bool {
 	if kind != "" {
 		next = t.line
 	}
+	// The element left is emptied, and parked: a pixel at the caret, which
+	// takes no touches or clicks, as at the caret it takes none, so that it
+	// lies over no field it held.
 	w.clearArea()
+	s := float64(w.scale)
+	w.putArea(placement{x: float64(t.rect.X) / s, y: float64(t.rect.Y) / s, w: 1, h: 1})
 	t.mirror = mirror{}
 	t.area, t.inLine = next, kind != ""
 	if w.hosted {
@@ -506,11 +515,19 @@ func (w *window) composition(kind compositionKind, text string) bool {
 // textarea is to be emptied.
 func (w *window) areaInput(value string, start, end int, backward, ended bool) bool {
 	m := &w.text.mirror
+	// Typing, pasting and an input method's edits come with a beforeinput
+	// event, and a browser's fill without one, or as a replacement. Safari
+	// ends a composition before the input event of its text, which then has
+	// the beforeinput event it had.
+	fill := !w.text.sawBefore || w.text.before == "insertReplacementText"
+	if !ended {
+		w.text.before, w.text.sawBefore = "", false
+	}
 	switch {
 	case !m.on && ended:
 		return false // the composition's end delivered its text
 	case !m.on:
-		return w.textInput(value)
+		return w.textInput(value, fill)
 	case !m.valid:
 		return false // the app's text is written to the textarea next (see CancelComposition)
 	}
@@ -683,15 +700,20 @@ func (w *window) setTextAttrs(at textAttrs) {
 	}
 }
 
-// textInput delivers the text that the textarea's input event typed, and
-// reports whether the textarea is to be emptied: not while an input method
-// composes in it.
-func (w *window) textInput(text string) bool {
+// textInput delivers the text that the textarea's input event typed, or with
+// fill, that the browser filled in, which replaces all of the field's text (see
+// platform.EventTextFill), and reports whether the textarea is to be emptied:
+// not while an input method composes in it.
+func (w *window) textInput(text string, fill bool) bool {
 	if w.text.composing {
 		return false
 	}
+	k := platform.EventTextInput
+	if fill {
+		k = platform.EventTextFill
+	}
 	if text != "" {
-		Post(func() { w.emit(platform.Event{Kind: platform.EventTextInput, Text: text}) })
+		Post(func() { w.emit(platform.Event{Kind: k, Text: text}) })
 	}
 	return true
 }
@@ -704,6 +726,14 @@ func (w *window) textInput(text string) bool {
 // that the app knows. Undo and redo, as from shaking an iPhone, are the app's
 // keys, and formatting is prevented, which the app's text does not have.
 func (w *window) beforeInput(inputType string) bool {
+	prevent := w.beforeEdit(inputType)
+	// An edit that goes ahead is followed by its input event (see areaInput).
+	w.text.before, w.text.sawBefore = inputType, !prevent
+	return prevent
+}
+
+// beforeEdit reports whether beforeInput prevents the edit of inputType.
+func (w *window) beforeEdit(inputType string) bool {
 	if w.text.composing {
 		return false
 	}
@@ -828,11 +858,17 @@ func (w *window) placeTextArea() {
 		return
 	}
 	w.text.placed = p
+	w.putArea(p)
+}
+
+// putArea puts the element that takes text input where p says.
+func (w *window) putArea(p placement) {
 	if w.hosted {
 		w.host.Call("place", p.x, p.y, p.w, p.h, p.font, p.line, p.scrollX, p.scrollY, p.wrap, p.top)
 		return
 	}
-	// A page without the host script has only the textarea, at the caret.
+	// A page without the host script has no editable element: its elements
+	// take no touches or clicks, wherever they are.
 	cr := w.canvas.Call("getBoundingClientRect")
 	st := w.text.area.Get("style")
 	st.Set("left", px(cr.Get("left").Float()+p.x))

@@ -4,7 +4,8 @@
   with on the web, as an HTML `autocomplete` token: `ui.AutofillUsername`, `AutofillCurrentPassword`,
   `AutofillNewPassword`, `AutofillEmail`, `AutofillTel`, `AutofillName`, the parts of an address,
   `AutofillOneTimeCode`, or any other. Such a field, and a `Masked` one, takes text in an `<input>` with
-  the token, and what the browser fills in reaches the field as an edit that Undo takes back. A `Masked`
+  the token, and what the browser fills in replaces the field's text as an edit that Undo takes back.
+  `AutofillOff` turns the browser's filling off and leaves the field's purpose as it is. A `Masked`
   field is `AutofillCurrentPassword` unless given another, and an `OTPInput` is `AutofillOneTimeCode`,
   so iOS and Android offer a code that arrived by text message. Desktop windows ignore it. See
   [web.md](docs/web.md).

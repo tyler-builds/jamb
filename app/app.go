@@ -913,6 +913,8 @@ func (h *host) OnEvent(w platform.Window, e platform.Event) {
 		h.rh.TextEdit(e.Start, e.End, e.Text)
 	case platform.EventTextSelect:
 		h.rh.TextSelect(e.Start, e.End)
+	case platform.EventTextFill:
+		h.rh.TextFill(e.Text)
 	case platform.EventFocus:
 		h.focused = true
 		h.rh.WindowFocus(true)
@@ -936,7 +938,8 @@ func isInput(k platform.EventKind) bool {
 	switch k {
 	case platform.EventMouseMove, platform.EventMouseDown, platform.EventMouseUp, platform.EventScroll,
 		platform.EventGesture, platform.EventKeyDown, platform.EventKeyUp, platform.EventTextInput,
-		platform.EventComposition, platform.EventFileDrop, platform.EventTextEdit, platform.EventTextSelect:
+		platform.EventComposition, platform.EventFileDrop, platform.EventTextEdit, platform.EventTextSelect,
+		platform.EventTextFill:
 		return true
 	}
 	return false
@@ -1438,6 +1441,7 @@ type runtimeHost interface {
 	TextContext() uihost.TextContext
 	TextEdit(start, end int, s string)
 	TextSelect(anchor, caret int)
+	TextFill(s string)
 	WindowAreaAt(x, y float32) ui.WindowArea
 	DragsAt(x, y float32) bool
 	LongPressAt(x, y float32) (taken, drags bool)

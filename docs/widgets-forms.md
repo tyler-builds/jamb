@@ -205,11 +205,12 @@ ui.TextInput(email).Purpose(ui.PurposeEmail).Label("Email")          // the keyb
   `AutofillAddressLine2`, `AutofillCity`, `AutofillRegion`, `AutofillPostalCode` and
   `AutofillCountry` for a postal address; `AutofillOneTimeCode` for a code sent by text
   message or email; and `AutofillOff`. Any other token is passed on as it is, as
-  `ui.Autofill("cc-number")`. Text the browser fills in is an edit of the field, which
-  Undo takes back. A field with `Autofill` and no `Purpose` takes the purpose of what
-  it holds: `PurposeName` for a name, an organization or an address's parts,
-  `PurposeEmail`, `PurposeTel`, `PurposeNumber` for a one-time code, and
-  `PurposeVerbatim` for the rest. A `Masked` field is `AutofillCurrentPassword` unless
+  `ui.Autofill("cc-number")`. Text the browser fills in replaces the field's text, as
+  one edit, which Undo takes back. A field with `Autofill` and no `Purpose` takes the
+  purpose of what it holds: `PurposeName` for a name, an organization or an address's
+  parts, `PurposeEmail`, `PurposeTel`, `PurposeNumber` for a one-time code, and
+  `PurposeVerbatim` for the rest; `AutofillOff` leaves the purpose as it is without
+  `Autofill`. A `Masked` field is `AutofillCurrentPassword` unless
   it is given another, such as `AutofillNewPassword` on a sign-up form, or
   `AutofillOff` for a secret that is not the user's password. An `OTPInput` is
   `AutofillOneTimeCode`, unless it is `Masked`. Desktop windows ignore it, and a

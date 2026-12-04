@@ -258,11 +258,11 @@ func TestBeforeInput(t *testing.T) {
 // while an input method composes, whose text arrives when it commits.
 func TestTextInputAndComposition(t *testing.T) {
 	w, got := eventWindow(t)
-	if !w.textInput("a") {
+	if !w.textInput("a", false) {
 		t.Error("typed text leaves the textarea full")
 	}
 	w.composition(compositionStart, "")
-	if w.textInput("に") {
+	if w.textInput("に", false) {
 		t.Error("an input during a composition empties the textarea")
 	}
 	w.composition(compositionUpdate, "に")

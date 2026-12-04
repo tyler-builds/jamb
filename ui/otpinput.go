@@ -403,7 +403,12 @@ func (o *OTPInputElement) expand(ctx *Context) Element {
 		// For a phone's keyboard, a code of digits, or of letters typed as they are,
 		// which the keyboard offers when one arrives by text message, unless the
 		// input is Masked, as for a PIN; Enter submits a form, or is done.
-		typed := &typedText{purpose: PurposeNumber, autofill: AutofillOneTimeCode, enter: enterDone}
+		// A browser's fill, and assistive technology, set the whole code.
+		setCode := func(s string) {
+			rs, c, _ := o.fill(nil, 0, s)
+			apply(rs, c)
+		}
+		typed := &typedText{purpose: PurposeNumber, autofill: AutofillOneTimeCode, enter: enterDone, fill: setCode}
 		if o.alphanumeric {
 			typed.purpose = PurposeVerbatim
 		}
@@ -442,10 +447,7 @@ func (o *OTPInputElement) expand(ctx *Context) Element {
 			root.OnAction(confirm, w.onEnter)
 		}
 		// Assistive technology sets the code from the first box.
-		a.setValue = func(s string) {
-			rs, c, _ := o.fill(nil, 0, s)
-			apply(rs, c)
-		}
+		a.setValue = setCode
 		return root
 	})
 }

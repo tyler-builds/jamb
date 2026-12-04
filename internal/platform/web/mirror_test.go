@@ -154,10 +154,17 @@ func TestLineOf(t *testing.T) {
 	}
 }
 
+// canvasAtOrigin puts w's canvas at the top left corner of the page.
+func canvasAtOrigin(t *testing.T, w *window) {
+	rect := js.FuncOf(func(js.Value, []js.Value) any { return map[string]any{"left": 0, "top": 0} })
+	t.Cleanup(rect.Release)
+	w.canvas.Set("getBoundingClientRect", rect)
+}
+
 // fakeArea is a textarea for tests: its value counts its writes, and replace
 // edits it as the browser does for typing, a correction or a deletion.
 const fakeArea = `({
-	_v: "", writes: 0, selectionStart: 0, selectionEnd: 0, selectionDirection: "forward", attrs: {}, focuses: 0,
+	_v: "", writes: 0, selectionStart: 0, selectionEnd: 0, selectionDirection: "forward", attrs: {}, focuses: 0, style: {},
 	get value() { return this._v },
 	set value(v) { this._v = v; this.writes++; this.selectionStart = this.selectionEnd = v.length },
 	setAttribute(n, v) { this.attrs[n] = v },
@@ -180,6 +187,7 @@ type textApp struct {
 	purpose       platform.TextPurpose
 	noText        bool // a masked field's: its text is not shown
 	frames        int  // the frames drawn
+	fills         []string
 }
 
 func (a *textApp) OnEvent(_ platform.Window, e platform.Event) {
@@ -197,6 +205,8 @@ func (a *textApp) OnEvent(_ platform.Window, e platform.Event) {
 		a.anchor = a.caret
 	case platform.EventKeyDown:
 		a.keys = append(a.keys, e.Key)
+	case platform.EventTextFill:
+		a.fills = append(a.fills, e.Text)
 	}
 }
 
@@ -218,6 +228,7 @@ type textPage struct {
 func newTextPage(t *testing.T, text string) *textPage {
 	w, _ := touchWindow(t)
 	withPage(t, w)
+	canvasAtOrigin(t, w)
 	area := js.Global().Call("eval", fakeArea)
 	w.text.area, w.text.focused = area, true
 	app := &textApp{text: text, anchor: len(text), caret: len(text)}
@@ -383,6 +394,7 @@ func TestTextareaComposition(t *testing.T) {
 func TestTextareaEmptyForMaskedField(t *testing.T) {
 	w, _ := touchWindow(t)
 	withPage(t, w)
+	canvasAtOrigin(t, w)
 	main, area := js.Global().Call("eval", fakeArea), js.Global().Call("eval", fakeArea)
 	w.text.area, w.text.main, w.text.line, w.text.focused = main, main, area, true
 	app := &textApp{noText: true, purpose: platform.PurposePassword}
@@ -395,16 +407,50 @@ func TestTextareaEmptyForMaskedField(t *testing.T) {
 	if area.Get("attrs").Get("autocorrect").String() != "off" {
 		t.Error("a password's input corrects words")
 	}
+	w.beforeInput("insertText")
 	area.Call("replace", 0, 0, "pw")
 	if !w.areaInput(area.Get("value").String(), 2, 2, false, false) {
 		t.Error("the textarea of a masked field is not emptied after typing")
 	}
+	area.Set("value", "")
 	if w.beforeInput("deleteContentBackward") != true {
 		t.Error("a deletion in an empty textarea is not prevented")
 	}
 	runPosted()
 	if app.text != "pw" || len(app.keys) != 1 || app.keys[0] != input.KeyBackspace {
 		t.Errorf("the field got %q and keys %v; want the typed text and a Backspace", app.text, app.keys)
+	}
+	// A browser's fill, an input event with no beforeinput, or with one of a
+	// replacement, replaces all of the field's text: it cannot be told where
+	// the text goes in a field it does not see. Typing after a prevented
+	// deletion is typed.
+	for _, before := range []string{"", "insertReplacementText"} {
+		app.fills = nil
+		if before != "" {
+			w.beforeInput(before)
+		}
+		area.Call("replace", 0, 0, "hunter2")
+		if !w.areaInput(area.Get("value").String(), 7, 7, false, false) {
+			t.Error("the textarea of a masked field is not emptied after a fill")
+		}
+		area.Set("value", "")
+		runPosted()
+		if len(app.fills) != 1 || app.fills[0] != "hunter2" {
+			t.Errorf("a fill after beforeinput %q reached the field as fills %q", before, app.fills)
+		}
+	}
+	app.fills = nil
+	w.beforeInput("insertText")
+	area.Call("replace", 0, 0, "x")
+	w.areaInput(area.Get("value").String(), 1, 1, false, false)
+	area.Set("value", "")
+	w.beforeInput("deleteContentBackward") // prevented: no input event follows
+	w.beforeInput("insertText")
+	area.Call("replace", 0, 0, "y")
+	w.areaInput(area.Get("value").String(), 1, 1, false, false)
+	runPosted()
+	if len(app.fills) != 0 || !strings.HasSuffix(app.text, "xy") {
+		t.Errorf("typing reached the field as fills %q, and it holds %q", app.fills, app.text)
 	}
 }
 
@@ -510,6 +556,9 @@ func TestInputForAutofill(t *testing.T) {
 			p.w.text.area.Equal(line), line.Get("focuses").Int(), attr(line, "autocomplete"), attr(line, "autocapitalize"),
 			attr(line, "type"))
 	}
+	if st := main.Get("style"); st.Get("width").String() != "1.00px" || st.Get("height").String() != "1.00px" {
+		t.Errorf("the textarea left is %v by %v, want a pixel", st.Get("width"), st.Get("height"))
+	}
 	if line.Get("value").String() != "ja" || main.Get("value").String() != "" {
 		t.Errorf("the input holds %q and the textarea %q, want the field's text in the input alone",
 			line.Get("value").String(), main.Get("value").String())
@@ -525,6 +574,9 @@ func TestInputForAutofill(t *testing.T) {
 	p.app.purpose = platform.PurposeText
 	focuses := main.Get("focuses").Int()
 	p.frame()
+	if st := line.Get("style"); st.Get("width").String() != "1.00px" {
+		t.Errorf("the input left is %v wide, want a pixel", st.Get("width"))
+	}
 	if !p.w.text.area.Equal(main) || main.Get("focuses").Int() != focuses+1 || attr(main, "autocomplete") != "off" ||
 		line.Get("value").String() != "" {
 		t.Errorf("a prose field: textarea in use %v, %d focuses, autocomplete %s, the input holds %q",
