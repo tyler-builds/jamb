@@ -411,3 +411,69 @@ func TestAutofillOffKeepsPurpose(t *testing.T) {
 		}
 	}
 }
+
+// A field for an email address or a phone number is filled with the user's own
+// unless it is given another Autofill, AutofillOff included; no other purpose
+// says what to fill, and a text area fills nothing.
+func TestAutofillOfPurpose(t *testing.T) {
+	sig := func() *ui.Signal[string] { return ui.NewSignal("") }
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.Div().Column().Children(
+			ui.TextInput(sig()).Key("email").Label("Email").Purpose(ui.PurposeEmail),
+			ui.TextInput(sig()).Key("tel").Label("Phone").Purpose(ui.PurposeTel),
+			ui.TextInput(sig()).Key("phone").Label("Phone").Purpose(ui.PurposeTel).
+				Format(ui.TemplateFormat("(999) 999-9999")),
+			ui.TextInput(sig()).Key("user").Label("User").Purpose(ui.PurposeEmail).Autofill(ui.AutofillUsername),
+			ui.TextInput(sig()).Key("other").Label("Their email").Purpose(ui.PurposeEmail).Autofill(ui.AutofillOff),
+			ui.TextInput(sig()).Key("plain").Label("Plain"),
+			ui.TextInput(sig()).Key("url").Label("Site").Purpose(ui.PurposeURL),
+			ui.TextArea(sig()).Key("area").Label("Emails").Purpose(ui.PurposeEmail),
+		)
+	})
+	h := hostText(u)
+	const purposeTel = 7
+	for _, f := range []struct {
+		key      string
+		purpose  uint8
+		autofill string
+	}{
+		{"email", purposeEmail, "email"},
+		{"tel", purposeTel, "tel"},
+		{"phone", purposeTel, "tel"},
+		{"user", purposeEmail, "username"},
+		{"other", purposeEmail, "off"},
+		{"plain", purposeText, ""},
+		{"url", purposeEmail + 1, ""}, // PurposeURL
+		{"area", purposeEmail, ""},
+	} {
+		u.Get(f.key).Click()
+		u.Frame()
+		if c := h.TextContext(); c.Purpose != f.purpose || c.Autofill != f.autofill {
+			t.Errorf("%s: purpose %d, autofill %q; want %d and %q", f.key, c.Purpose, c.Autofill, f.purpose, f.autofill)
+		}
+	}
+}
+
+// A phone number filled into a field with a template takes the digits of the
+// national number: the country code a browser fills it with does not fit.
+func TestTextFillFormattedPhone(t *testing.T) {
+	phone := ui.NewSignal("")
+	u := uitest.New(t, func(ctx *ui.Context) ui.Element {
+		return ui.TextInput(phone).Key("phone").Label("Phone").Purpose(ui.PurposeTel).
+			Format(ui.TemplateFormat("(999) 999-9999"))
+	})
+	h := hostText(u)
+	u.Get("phone").Click()
+	for _, fill := range []string{"+1 555-123-4567", "+15551234567", "1-555-123-4567", "(555) 123-4567", "555.123.4567"} {
+		h.TextFill(fill)
+		u.Frame()
+		if phone.Get() != "5551234567" {
+			t.Errorf("a fill of %q gives %q, want 5551234567", fill, phone.Get())
+		}
+	}
+	h.TextFill("555-1234")
+	u.Frame()
+	if phone.Get() != "5551234" {
+		t.Errorf("a fill of a shorter number gives %q, want its digits", phone.Get())
+	}
+}

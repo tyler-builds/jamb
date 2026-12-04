@@ -1164,6 +1164,16 @@ func (f *fieldOptions) expand(ctx *Context, st *FieldStyle, multiline bool, minR
 	case f.format != nil:
 		ed.purpose = PurposeVerbatim
 	}
+	if f.autofill == "" && !multiline && !f.masked {
+		// An email address and a phone number are what the browser fills them
+		// with; AutofillOff, as any other Autofill, keeps a field from it.
+		switch ed.purpose {
+		case PurposeEmail:
+			ed.autofill = AutofillEmail
+		case PurposeTel:
+			ed.autofill = AutofillTel
+		}
+	}
 	if multiline && minRows > 0 {
 		size := t.FontSize
 		if st.Frame.FontSize > 0 {

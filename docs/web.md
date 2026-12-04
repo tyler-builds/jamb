@@ -206,8 +206,12 @@ the page, or in a `<canvas id="jamb">` when the page has one.
   fill typed at the caret of a masked field, as before. A `ui.OTPInput` takes `one-time-code` and
   digits (`inputmode=numeric`), so iOS and Android offer a code that arrived by text message
   above the keyboard, and choosing it fills the boxes, replacing any code in them; a `Masked`
-  one, as for a PIN, is offered none. Every other field leaves `autocomplete` off, and so does
-  `AutofillOff`, which changes nothing else. A `TextArea` has no `Autofill`.
+  one, as for a PIN, is offered none. A `TextInput` of `PurposeEmail` or `PurposeTel` given no
+  `Autofill` takes `email` or `tel`, so the browser offers the user's address or number; a
+  phone number filled into a field with a template keeps the digits that fit the template's
+  end, leaving out a country code. Every other field leaves `autocomplete` off, and so does
+  `AutofillOff`, which keeps the field's purpose and keyboard and changes nothing else. A
+  `TextArea` has no `Autofill`.
 
   One input serves the fields in turn, so a browser or a password manager fills the field that
   has the focus: one that fills a whole sign-in form at once fills the user name when that has

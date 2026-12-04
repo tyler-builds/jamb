@@ -41,7 +41,9 @@ const (
 // a text field with, on the web (see TextInputElement.Autofill): a token of the
 // HTML autocomplete attribute. The constants are the common ones; any other
 // token, such as Autofill("cc-number") or Autofill("bday"), is passed on as it
-// is. The empty Autofill, the default, fills nothing. Desktop windows ignore it.
+// is. The empty Autofill, the default, fills nothing, but in a Masked field, which
+// takes AutofillCurrentPassword, and in a TextInput of PurposeEmail or PurposeTel,
+// which takes AutofillEmail or AutofillTel. Desktop windows ignore it.
 type Autofill string
 
 // The common tokens of Autofill.
@@ -116,7 +118,9 @@ const (
 // Purpose says what the field holds, for a phone's keyboard: whether it corrects
 // words and capitalizes sentences, and which keys it shows (see TextPurpose).
 // The default is PurposeText. A field with a Format types as PurposeVerbatim
-// unless it is given another.
+// unless it is given another. A TextInput of PurposeEmail or PurposeTel is
+// filled with the user's email address or phone number, on the web, unless it
+// is given another Autofill, such as AutofillOff (see Autofill).
 func (ti *TextInputElement) Purpose(p TextPurpose) *TextInputElement {
 	ti.purpose, ti.purposeSet = p, true
 	return ti
@@ -131,8 +135,13 @@ func (ti *TextInputElement) Purpose(p TextPurpose) *TextInputElement {
 // A field with Autofill and no Purpose takes the purpose of what it holds:
 // PurposeName for a name or an address, PurposeEmail, PurposeTel, PurposeNumber
 // for a one-time code, and PurposeVerbatim for the rest; AutofillOff leaves the
-// purpose as it is without Autofill. A Masked field takes
-// AutofillCurrentPassword unless it is given another. Desktop windows ignore it.
+// purpose as it is without Autofill. A field with no Autofill takes one where
+// its purpose or its kind says what it holds: AutofillEmail for PurposeEmail,
+// AutofillTel for PurposeTel, and AutofillCurrentPassword for a Masked field.
+// Give it AutofillOff for a field the user's own details do not belong in, as
+// the email address of someone else. A phone number filled into a field with a
+// template keeps the digits that fit the template's end, leaving out a country
+// code it does not take. Desktop windows ignore it.
 func (ti *TextInputElement) Autofill(a Autofill) *TextInputElement {
 	ti.autofill = a
 	return ti
@@ -274,7 +283,8 @@ func (rt *Runtime) hostTextEdit(start, end int, s string) {
 // hostTextFill replaces all of the focused field's text with s, as a browser or
 // a password manager fills a field, a masked one too (see
 // platform.EventTextFill): one edit, which is an undo step of its own; a field
-// with a format takes s as it takes a paste. An element that takes typed text
+// with a format takes s as it takes a paste, less what comes before the part that
+// fits its template (see InputFormat.fillText). An element that takes typed text
 // replaces what it holds when it says how (see typedText.fill), and types s
 // otherwise.
 func (rt *Runtime) hostTextFill(s string) {
@@ -294,6 +304,9 @@ func (rt *Runtime) hostTextFill(s string) {
 	}
 	if rt.composing == n.id {
 		rt.dropComposition()
+	}
+	if f := n.editor.format; f != nil {
+		s = f.fillText(s)
 	}
 	es.anchor, es.caret = 0, len(v)
 	rt.editorInput(n.id, s, editOther, true)

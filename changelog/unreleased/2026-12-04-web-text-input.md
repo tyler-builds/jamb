@@ -6,8 +6,10 @@
   `AutofillOneTimeCode`, or any other. Such a field, and a `Masked` one, takes text in an `<input>` with
   the token, and what the browser fills in replaces the field's text as an edit that Undo takes back.
   `AutofillOff` turns the browser's filling off and leaves the field's purpose as it is. A `Masked`
-  field is `AutofillCurrentPassword` unless given another, and an `OTPInput` is `AutofillOneTimeCode`,
-  so iOS and Android offer a code that arrived by text message. Desktop windows ignore it. See
+  field is `AutofillCurrentPassword` unless given another, a `TextInput` of `PurposeEmail` or
+  `PurposeTel` is `AutofillEmail` or `AutofillTel`, and an `OTPInput` is `AutofillOneTimeCode`, so iOS
+  and Android offer a code that arrived by text message. A phone number filled into a field with a
+  template keeps the digits that fit it, without the country code. Desktop windows ignore it. See
   [web.md](docs/web.md).
 - `ui.PurposeName`, for a name or an address: a phone's keyboard capitalizes each word and corrects
   nothing.

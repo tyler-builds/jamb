@@ -469,11 +469,12 @@ async function editable(page, x, y) {
 }
 
 // autofill opens the page of fields on a computer, and checks the fields that a
-// browser fills (4 a user name, 5 a password, 6 a one-time code): each takes
+// browser fills (4 a user name, 5 a password, 6 a one-time code, 7 an email
+// address, by its purpose alone): each takes
 // text in an input in a form, with its autocomplete token, and what the
 // browser fills in reaches the field. It reports whether all passed.
 async function autofill(browser, url) {
-  const page = await load(browser, url, false, { viewport: { width: 600, height: 900 } });
+  const page = await load(browser, url, false, { viewport: { width: 600, height: 1000 } });
   let ok = true;
   const fail = (what) => {
     console.log("FAIL: " + what);
@@ -591,6 +592,11 @@ async function autofill(browser, url) {
   if (st.value !== "" || shot.equals(await page.screenshot({ clip: box(6) }))) {
     fail("the code a phone's keyboard fills in does not reach the one-time code input");
   }
+
+  await page.mouse.click(200, 16 + 7 * 120 + 12);
+  await page.waitForTimeout(300);
+  check("an email address's input", await state(),
+    { tag: "INPUT", type: "text", autocomplete: "email", inputmode: "email", autocapitalize: "none", form: true });
   await page.close();
   return ok;
 }

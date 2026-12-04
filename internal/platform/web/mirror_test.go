@@ -112,6 +112,8 @@ func TestTextAttrs(t *testing.T) {
 		{platform.TextContext{Purpose: platform.PurposeEmail, Autofill: "email", Enter: platform.EnterDone},
 			textAttrs{"off", "none", "false", "email", "done", "email"}},
 		{platform.TextContext{Purpose: platform.PurposeTel, Autofill: "tel"}, textAttrs{"off", "none", "false", "tel", "enter", "tel"}},
+		// An email field that is not the user's keeps its keyboard and fills nothing.
+		{platform.TextContext{Purpose: platform.PurposeEmail, Autofill: "off"}, textAttrs{"off", "none", "false", "email", "enter", "off"}},
 		{platform.TextContext{Purpose: platform.PurposeNumber, Autofill: "one-time-code", Enter: platform.EnterDone},
 			textAttrs{"off", "none", "false", "numeric", "done", "one-time-code"}},
 		// A name's words start with a capital, and nothing is corrected.
@@ -146,6 +148,8 @@ func TestLineOf(t *testing.T) {
 		{platform.TextContext{Purpose: platform.PurposeVerbatim, Autofill: "current-password"}, "text"}, // a revealed password
 		{platform.TextContext{Purpose: platform.PurposeNumber, Autofill: "one-time-code"}, "text"},
 		{platform.TextContext{Purpose: platform.PurposeVerbatim, Autofill: "off"}, ""},
+		{platform.TextContext{Purpose: platform.PurposeEmail, Autofill: "off"}, ""},
+		{platform.TextContext{Purpose: platform.PurposeEmail, Autofill: "email"}, "text"},
 		{platform.TextContext{Purpose: platform.PurposeName, Autofill: "street-address", Multiline: true}, ""},
 	} {
 		if got := lineOf(c.ctx); got != c.want {

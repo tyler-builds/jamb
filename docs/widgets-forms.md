@@ -188,12 +188,13 @@ ui.TextInput(query).Icon(icons.Search).Clearable().Label("Search") // an X while
   words start with a capital and which nothing corrects. A `Masked` field is a
   password whatever its purpose, a field with a `Format` is verbatim unless given
   another, a `NumberInput` is a number, the date and time pickers are verbatim, and an
-  `OTPInput` is digits.
+  `OTPInput` is digits. A `TextInput` of `PurposeEmail` or `PurposeTel` is filled
+  with the user's email address or phone number on the web (see `Autofill` below).
 
 ```go
 ui.TextArea(message).Label("Message")                                // corrected, capitalized
 ui.TextInput(branch).Purpose(ui.PurposeVerbatim).Label("Branch")     // typed as it is
-ui.TextInput(email).Purpose(ui.PurposeEmail).Label("Email")          // the keyboard's @ and .
+ui.TextInput(email).Purpose(ui.PurposeEmail).Label("Email")          // the keyboard's @ and ., filled
 ```
 
 - `Autofill(a)` says what a browser, a password manager or a phone's keyboard may fill
@@ -212,9 +213,14 @@ ui.TextInput(email).Purpose(ui.PurposeEmail).Label("Email")          // the keyb
   `PurposeVerbatim` for the rest; `AutofillOff` leaves the purpose as it is without
   `Autofill`. A `Masked` field is `AutofillCurrentPassword` unless
   it is given another, such as `AutofillNewPassword` on a sign-up form, or
-  `AutofillOff` for a secret that is not the user's password. An `OTPInput` is
-  `AutofillOneTimeCode`, unless it is `Masked`. Desktop windows ignore it, and a
-  `TextArea` has none.
+  `AutofillOff` for a secret that is not the user's password. A `TextInput` of
+  `PurposeEmail` is `AutofillEmail`, and one of `PurposeTel` `AutofillTel`, unless it
+  is given another; `AutofillOff` keeps the user's own details out of a field for
+  someone else's, and keeps its keyboard. No other purpose fills anything by itself.
+  A phone number filled into a field with a template keeps the digits that fit the
+  template's end, so `+1 555-123-4567` fills `(999) 999-9999` as `(555) 123-4567`.
+  An `OTPInput` is `AutofillOneTimeCode`, unless it is `Masked`. Desktop windows
+  ignore it, and a `TextArea` has none.
 
 ```go
 ui.TextInput(user).Autofill(ui.AutofillUsername).Label("Email or user name")
@@ -222,6 +228,7 @@ ui.TextInput(pw).Masked().Label("Password") // AutofillCurrentPassword
 ui.TextInput(pw).Masked().Autofill(ui.AutofillNewPassword).Label("New password")
 ui.TextInput(name).Autofill(ui.AutofillName).Label("Full name") // capitalized words
 ui.TextInput(zip).Autofill(ui.AutofillPostalCode).Label("ZIP code")
+ui.TextInput(invitee).Purpose(ui.PurposeEmail).Autofill(ui.AutofillOff).Label("Invite by email")
 ```
 
 - `Mono()` shows the text of a `TextInput` or `TextArea` in the monospace font, as
