@@ -26,3 +26,6 @@
   caret scrolls back into view in its scroll container.
 - On the web, a key typed right after one the app handled in a text field, as End, Ctrl+A or Enter, no
   longer goes where the caret was before that key.
+- The caret at the start of a line of a text area, as in an empty chat composer, is drawn whole. Half of
+  it lay outside the area's clip, and where the area's edge fell between pixels, as in a centered column
+  at 100% or 125%, none of it showed, on the web and in desktop windows.

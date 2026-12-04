@@ -104,16 +104,18 @@ func TestNumberInputOverflowingValueIsNotAligned(t *testing.T) {
 }
 
 // TestNumberInputCaretFollowsTheAlignment checks that the caret at the end of the value
-// is at the end of the aligned text, for each alignment.
+// is at the end of the aligned text, for each alignment: centered on it, or, where the
+// text ends at the text area's right edge, ending there, inside the area.
 func TestNumberInputCaretFollowsTheAlignment(t *testing.T) {
 	for _, a := range []Alignment{Start, Center, End} {
 		r := numberRig(8, 100, func(n *NumberInputElement[int]) *NumberInputElement[int] { return n.Align(a) })
 		focusNode(r, editorNode(t, r.rt))
 		r.press(input.KeyEnd, 0)
 		r.frame()
-		_, left, width := valueText(t, r)
+		box, left, width := valueText(t, r)
 		caret := r.rt.textInput
-		if !nearPx(caret.X+caret.W/2, left+width) {
+		atEdge := nearPx(left+width, box.X+box.W) && nearPx(caret.X+caret.W, left+width)
+		if !nearPx(caret.X+caret.W/2, left+width) && !atEdge {
 			t.Errorf("alignment %v: the caret is at %v, want the end of the text at %v", a, caret.X+caret.W/2, left+width)
 		}
 	}

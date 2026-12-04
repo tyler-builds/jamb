@@ -15,6 +15,9 @@
 //     the edits it makes there, as iOS Safari sends them, and an input
 //     method's composition, reach the field, and the app's own edits and
 //     caret come back to the textarea;
+//   - the caret blinks in an empty chat composer, a borderless text area
+//     between pixels, after the click and after a character typed and
+//     deleted, on a computer, on Android and on an iPhone (see composerCaret);
 //   - fields that a browser fills take text in an input with their
 //     autocomplete token: a user name, which the browser's fill reaches as an
 //     edit that Undo takes back, a password, whose input stays empty, and a
@@ -601,6 +604,51 @@ async function autofill(browser, url) {
   return ok;
 }
 
+// composerCaret checks the caret of the chat composer of the page of fields
+// (8: a borderless text area with a placeholder, whose left edge falls between
+// pixels), as a computer, on Android and on an iPhone: it blinks in the empty
+// composer after the click, after typing a character, and after deleting it.
+// A caret centered on the start of the line, half outside the area's clip,
+// had no pixel left there. It reports whether all passed.
+async function composerCaret(browser, url) {
+  const agents = {
+    computer: {},
+    Android: { hasTouch: true, userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) " +
+      "Chrome/140.0.0.0 Mobile Safari/537.36" },
+    iPhone: { hasTouch: true, isMobile: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) " +
+      "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" },
+  };
+  let ok = true;
+  const y = 16 + 8 * 120, clip = { x: 10, y: y - 4, width: 350, height: 56 };
+  for (const [name, opts] of Object.entries(agents)) {
+    const page = await load(browser, url, false, { viewport: { width: 380, height: 1040 }, ...opts });
+    if (opts.hasTouch) await page.touchscreen.tap(150, y + 22);
+    else await page.mouse.click(150, y + 22);
+    await page.waitForTimeout(300);
+    const blinks = async () => {
+      const first = await page.screenshot({ clip });
+      for (let i = 0; i < 8; i++) {
+        await page.waitForTimeout(150);
+        if (!first.equals(await page.screenshot({ clip }))) return true;
+      }
+      return false;
+    };
+    const steps = [["empty", await blinks()]];
+    await page.keyboard.type("a");
+    await page.waitForTimeout(200);
+    steps.push(["after a character", await blinks()]);
+    await page.keyboard.press("Backspace");
+    await page.waitForTimeout(200);
+    steps.push(["empty again", await blinks()]);
+    const pass = steps.every(([, b]) => b);
+    console.log(`${pass ? "ok" : "FAIL"}: the caret of the empty composer blinks, on ${name}: ` +
+      steps.map(([what, b]) => `${what} ${b}`).join(", "));
+    ok = ok && pass;
+    await page.context().close();
+  }
+  return ok;
+}
+
 // blinksAgain reports whether the caret of the focused field, in clip of the
 // page, blinks again when the page is shown again, as when a phone comes back
 // to the browser, though it had stopped blinking after 15 seconds without
@@ -726,6 +774,8 @@ async function main() {
       if (!(await overlay(browser, `http://127.0.0.1:${fieldsServer.address().port}/`))) failed = true;
       // Fields that a browser fills (see autofill).
       if (!(await autofill(browser, `http://127.0.0.1:${fieldsServer.address().port}/`))) failed = true;
+      // The caret of an empty chat composer (see composerCaret).
+      if (!(await composerCaret(browser, `http://127.0.0.1:${fieldsServer.address().port}/`))) failed = true;
     } finally {
       fieldsServer.close();
     }
